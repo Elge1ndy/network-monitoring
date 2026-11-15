@@ -1,3 +1,5 @@
+import os
+import re
 import time
 import threading
 import logging
@@ -53,6 +55,127 @@ class GNS3SyncManager:
             "project_id": self.current_project_id,
             "project_name": self.current_project_name,
             "recent_events": self.recent_events[:10]
+        }
+
+    def _read_vpcs_startup_ip(self, node_id: str) -> Optional[str]:
+        """Read the IP address configured in the node's startup.vpc file."""
+        if not node_id:
+            return None
+        user_home = os.path.expanduser("~")
+        startup_file = os.path.join(user_home, "GNS3", "projects", self.current_project_name, "project-files", "vpcs", node_id, "startup.vpc")
+        if not os.path.exists(startup_file):
+            return None
+        try:
+            with open(startup_file, "r", encoding="utf-8") as f:
+                content = f.read()
+            m = re.search(r"ip\s+([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)", content)
+            if m:
+                return m.group(1)
+        except Exception:
+            pass
+        return None
+
+    def push_ip_to_gns3(self, device_id: int, new_name: str, new_ip: str) -> Dict[str, Any]:
+        """
+        Synchronizes device name and IP address changes from DB/Web Program to GNS3:
+        1. Updates startup.vpc file in the local user GNS3 project and the repo project.
+        2. If node is running in GNS3, connects to its console socket and sends:
+           'ip <new_ip>/24 <gateway>' followed by 'save'.
+        3. Updates GNS3 server node name if changed.
+        """
+        device = database.get_device_by_id(device_id)
+        if not device:
+            return {"success": False, "message": "Device not found in DB"}
+
+        gns3_node_id = device.get("gns3_node_id")
+        client = self._get_client()
+        proj_id = self.current_project_id or database.get_setting("gns3_selected_project_id", "")
+        
+        # Determine gateway
+        prefix = new_ip.rsplit(".", 1)[0]
+        gw = f"{prefix}.1"
+        is_router = new_name.lower().startswith("r") or new_ip.endswith(".1") or device.get("device_type") == "Router"
+        
+        if is_router or new_ip == gw:
+            vpc_script = f"set pcname {new_name}\nip {new_ip}/24\n"
+            live_cmd = f"ip {new_ip}/24"
+        else:
+            vpc_script = f"set pcname {new_name}\nip {new_ip}/24 {gw}\n"
+            live_cmd = f"ip {new_ip}/24 {gw}"
+
+        # 1. Update startup.vpc files on disk (both user project dir and bundled repo dir)
+        user_home = os.path.expanduser("~")
+        target_dirs = [
+            os.path.join(user_home, "GNS3", "projects", self.current_project_name, "project-files", "vpcs"),
+            os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "gns3_project", self.current_project_name, "project-files", "vpcs")
+        ]
+
+        file_updated = False
+        if gns3_node_id:
+            for td in target_dirs:
+                node_vpcs_dir = os.path.join(td, gns3_node_id)
+                if os.path.exists(node_vpcs_dir):
+                    startup_path = os.path.join(node_vpcs_dir, "startup.vpc")
+                    try:
+                        with open(startup_path, "w", encoding="utf-8") as f:
+                            f.write(vpc_script)
+                        file_updated = True
+                    except Exception as e:
+                        log.warning(f"Failed to write startup.vpc at {startup_path}: {e}")
+
+        # If not matched by gns3_node_id, search by matching name inside startup.vpc
+        if not file_updated:
+            for td in target_dirs:
+                if not os.path.exists(td):
+                    continue
+                for sub in os.listdir(td):
+                    sub_path = os.path.join(td, sub, "startup.vpc")
+                    if os.path.exists(sub_path):
+                        try:
+                            with open(sub_path, "r", encoding="utf-8") as rf:
+                                content = rf.read()
+                            if f"set pcname {device['name']}" in content or f"set pcname {new_name}" in content:
+                                with open(sub_path, "w", encoding="utf-8") as wf:
+                                    wf.write(vpc_script)
+                                file_updated = True
+                        except Exception:
+                            pass
+
+        # 2. If node is running in GNS3, send live command to its console
+        live_updated = False
+        conn_cfg = database.get_device_connection(device_id)
+        console_port = conn_cfg.get("port") if conn_cfg else None
+
+        if (not console_port or console_port == 5000) and proj_id and gns3_node_id:
+            try:
+                node_data = client.get_node(proj_id, gns3_node_id)
+                if node_data and node_data.get("console"):
+                    console_port = node_data["console"]
+            except Exception:
+                pass
+
+        if console_port:
+            try:
+                from cli_manager import cli_manager
+                cli_manager.execute_command(device_id, live_cmd)
+                cli_manager.execute_command(device_id, "save")
+                live_updated = True
+            except Exception as e:
+                log.warning(f"Could not update live VPCS console for {new_name}: {e}")
+
+        # 3. Update GNS3 node name via API if changed
+        if proj_id and gns3_node_id and new_name != device["name"]:
+            try:
+                client.update_node(proj_id, gns3_node_id, name=new_name)
+            except Exception:
+                pass
+
+        self.log_event("ip_sync", f"Synced '{new_name}' IP to {new_ip} in GNS3 (startup={file_updated}, live={live_updated})")
+        return {
+            "success": True,
+            "startup_file_updated": file_updated,
+            "live_console_updated": live_updated,
+            "command": live_cmd
         }
 
     def start(self):
@@ -130,6 +253,36 @@ class GNS3SyncManager:
                 if dev.get("power_state") != n_status:
                     database.update_device_power_state(dev["id"], n_status)
                     self.log_event("power", f"'{n_name}' power changed to {n_status} in GNS3")
+                # Auto-sync console port for console connections
+                if n.get("console"):
+                    conn_cfg = database.get_device_connection(dev["id"])
+                    if conn_cfg and conn_cfg.get("connection_type") == "console" and conn_cfg.get("port") != n["console"]:
+                        database.upsert_device_connection(
+                            device_id=dev["id"],
+                            connection_type="console",
+                            platform=conn_cfg.get("platform", "vpcs" if "vpcs" in sug_type.lower() or dev["device_type"] in ["PC", "Router"] else "cisco_ios"),
+                            host="127.0.0.1",
+                            port=n["console"],
+                            username=conn_cfg.get("username", ""),
+                            password=conn_cfg.get("password", ""),
+                            enable_password=conn_cfg.get("enable_password", ""),
+                            timeout_seconds=conn_cfg.get("timeout_seconds", 8)
+                        )
+
+                # Auto-sync IP address if updated inside GNS3 startup.vpc
+                vpcs_ip = self._read_vpcs_startup_ip(n_id)
+                if vpcs_ip and vpcs_ip != dev["ip_address"]:
+                    ip_owner = database.get_device_by_ip(vpcs_ip)
+                    if not ip_owner or ip_owner["id"] == dev["id"]:
+                        database.update_device(
+                            device_id=dev["id"],
+                            name=dev["name"],
+                            ip_address=vpcs_ip,
+                            device_type=dev["device_type"],
+                            description=dev.get("description", ""),
+                            is_monitored=dev.get("is_monitored", 1)
+                        )
+                        self.log_event("ip_change", f"Detected IP update in GNS3 for '{dev['name']}': {dev['ip_address']} -> {vpcs_ip}")
             else:
                 # Node was added in GNS3 GUI! Create it in our DB
                 # Generate clean unique IP

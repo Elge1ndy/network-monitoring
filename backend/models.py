@@ -59,6 +59,8 @@ class TopologyLinkCreate(BaseModel):
     label: Optional[str] = Field(default="", max_length=100)
     link_type: Optional[str] = Field(default="manual")
     sync_to_gns3: Optional[bool] = Field(default=True)
+    source_port_label: Optional[str] = Field(default=None, max_length=50)
+    target_port_label: Optional[str] = Field(default=None, max_length=50)
 
 class GNS3TestRequest(BaseModel):
     gns3_url: str
@@ -90,3 +92,59 @@ class GNS3BatchImportItem(BaseModel):
 class GNS3BatchImportRequest(BaseModel):
     devices: Optional[List[GNS3BatchImportItem]] = None
     import_links: bool = True
+
+class DeviceLifecycleControlRequest(BaseModel):
+    action: Literal["start", "stop", "restart", "suspend", "refresh"]
+
+class DeviceConnectionUpdate(BaseModel):
+    connection_type: Literal["console", "ssh", "none"]
+    platform: Literal["cisco_ios", "vpcs", "generic"]
+    host: Optional[str] = "127.0.0.1"
+    port: Optional[int] = 5000
+    username: Optional[str] = ""
+    password: Optional[str] = None
+    enable_password: Optional[str] = None
+    timeout_seconds: Optional[int] = Field(default=8, ge=1, le=60)
+
+class CLICommandRequest(BaseModel):
+    command: str = Field(..., min_length=1, max_length=5000)
+
+class InterfaceControlRequest(BaseModel):
+    interface_name: str = Field(..., min_length=1, max_length=100)
+    action: Literal["shutdown", "no_shutdown"]
+
+class VPCSIPConfigRequest(BaseModel):
+    ip_address: str = Field(..., description="IPv4 Address to configure on VPCS")
+    gateway: Optional[str] = Field(default=None, description="Optional default gateway")
+
+    @field_validator("ip_address")
+    @classmethod
+    def check_ip(cls, v: str) -> str:
+        return validate_ipv4(v)
+
+class ConfigBackupRequest(BaseModel):
+    device_id: int
+
+class ConfigCompareRequest(BaseModel):
+    backup_id_1: int
+    backup_id_2: int
+
+class TroubleshootPingRequest(BaseModel):
+    target: str = Field(..., min_length=1, max_length=150, description="Target IP or hostname")
+    count: Optional[int] = Field(default=3, ge=1, le=10)
+    timeout_ms: Optional[int] = Field(default=1000, ge=100, le=10000)
+
+class TroubleshootTracerouteRequest(BaseModel):
+    target: str = Field(..., min_length=1, max_length=150, description="Target IP or hostname")
+    max_hops: Optional[int] = Field(default=15, ge=1, le=30)
+
+class TroubleshootTCPPortRequest(BaseModel):
+    host: str = Field(..., min_length=1, max_length=150, description="Target hostname or IP")
+    port: int = Field(..., ge=1, le=65535, description="TCP Port number")
+    timeout_seconds: Optional[float] = Field(default=3.0, ge=0.5, le=15.0)
+
+class TroubleshootDNSRequest(BaseModel):
+    query: str = Field(..., min_length=1, max_length=255, description="Hostname to resolve or IP for reverse lookup")
+
+class TroubleshootDeviceCheckRequest(BaseModel):
+    device_id: int

@@ -96,6 +96,328 @@ def init_db():
             );
         """)
 
+        # 6. Device Connection Configurations (CLI, Telnet, SSH)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS device_connections (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                device_id INTEGER UNIQUE NOT NULL,
+                connection_type TEXT NOT NULL DEFAULT 'console', -- 'console', 'ssh', 'none'
+                platform TEXT NOT NULL DEFAULT 'vpcs',           -- 'cisco_ios', 'vpcs', 'generic'
+                host TEXT DEFAULT '127.0.0.1',
+                port INTEGER DEFAULT 5000,
+                username TEXT DEFAULT '',
+                password TEXT DEFAULT '',
+                enable_password TEXT DEFAULT '',
+                timeout_seconds INTEGER DEFAULT 8,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE CASCADE
+            );
+        """)
+
+        # 7. Interface Change Audit Logs
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS interface_audit_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                device_id INTEGER NOT NULL,
+                device_name TEXT NOT NULL,
+                interface_name TEXT NOT NULL,
+                action TEXT NOT NULL, -- 'shutdown', 'no_shutdown', 'reconfigured'
+                result_status TEXT NOT NULL, -- 'success', 'failed'
+                details TEXT DEFAULT '',
+                timestamp TEXT NOT NULL,
+                FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE CASCADE
+            );
+        """)
+
+        # 8. Device Configuration Backups Table
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS config_backups (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                device_id INTEGER NOT NULL,
+                device_name TEXT NOT NULL,
+                timestamp TEXT NOT NULL,
+                result_status TEXT NOT NULL, -- 'success', 'failed'
+                config_source TEXT NOT NULL, -- 'cli_show_running_config', 'vpcs_startup_script', 'manual'
+                file_path TEXT DEFAULT '',
+                config_size INTEGER DEFAULT 0,
+                checksum TEXT DEFAULT '',
+                details TEXT DEFAULT '',
+                FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE CASCADE
+            );
+        """)
+
+        # 9. Real Network Interfaces Table
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS device_interfaces (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                device_id INTEGER NOT NULL,
+                interface_name TEXT NOT NULL,
+                ip_address TEXT DEFAULT '',
+                mac_address TEXT DEFAULT '',
+                admin_status TEXT DEFAULT 'up',
+                oper_status TEXT DEFAULT 'up',
+                description TEXT DEFAULT '',
+                speed TEXT DEFAULT 'auto',
+                duplex TEXT DEFAULT 'auto',
+                in_octets INTEGER DEFAULT 0,
+                out_octets INTEGER DEFAULT 0,
+                in_errors INTEGER DEFAULT 0,
+                out_errors INTEGER DEFAULT 0,
+                last_change TEXT,
+                updated_at TEXT NOT NULL,
+                FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE CASCADE,
+                UNIQUE(device_id, interface_name)
+            );
+        """)
+
+        # 10. Interface State Transitions History
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS interface_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                device_id INTEGER NOT NULL,
+                interface_name TEXT NOT NULL,
+                oper_status TEXT NOT NULL,
+                admin_status TEXT NOT NULL,
+                timestamp TEXT NOT NULL,
+                details TEXT DEFAULT '',
+                FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE CASCADE
+            );
+        """)
+
+        # 11. Link Status & Failure Detection Table
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS link_status (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                topology_link_id INTEGER,
+                source_device_id INTEGER NOT NULL,
+                source_interface TEXT NOT NULL,
+                target_device_id INTEGER NOT NULL,
+                target_interface TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'active', -- 'active', 'failed', 'degraded'
+                failure_reason TEXT DEFAULT '',
+                last_checked TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+        """)
+
+        # 12. Root Cause Analysis (RCA) Incidents Table
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS rca_incidents (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                root_cause_type TEXT NOT NULL,
+                primary_device_id INTEGER,
+                primary_device_name TEXT NOT NULL,
+                title TEXT NOT NULL,
+                root_cause_summary TEXT NOT NULL,
+                affected_devices TEXT NOT NULL, -- JSON array
+                related_symptoms TEXT NOT NULL, -- JSON array
+                evidence TEXT NOT NULL,         -- JSON array
+                confidence_score REAL NOT NULL,
+                status TEXT NOT NULL DEFAULT 'active', -- 'active', 'resolved'
+                created_at TEXT NOT NULL,
+                resolved_at TEXT
+            );
+        """)
+
+        # 13. Routing Protocol Neighbors (OSPF & EIGRP)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS routing_neighbors (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                device_id INTEGER NOT NULL,
+                protocol TEXT NOT NULL, -- 'OSPF', 'EIGRP'
+                neighbor_id TEXT NOT NULL,
+                neighbor_ip TEXT NOT NULL,
+                local_interface TEXT NOT NULL,
+                state TEXT NOT NULL,
+                priority INTEGER DEFAULT 1,
+                dead_time TEXT DEFAULT '',
+                last_change TEXT,
+                updated_at TEXT NOT NULL,
+                FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE CASCADE,
+                UNIQUE(device_id, protocol, neighbor_id)
+            );
+        """)
+
+        # 14. Real Device Performance Metrics (CPU, Memory, Errors, Bandwidth)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS device_performance_metrics (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                device_id INTEGER NOT NULL,
+                cpu_utilization_pct REAL,
+                memory_utilization_pct REAL,
+                memory_used_bytes INTEGER,
+                memory_free_bytes INTEGER,
+                in_errors_total INTEGER DEFAULT 0,
+                out_errors_total INTEGER DEFAULT 0,
+                bandwidth_in_kbps REAL DEFAULT 0.0,
+                bandwidth_out_kbps REAL DEFAULT 0.0,
+                timestamp TEXT NOT NULL,
+                FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE CASCADE
+            );
+        """)
+
+        # 15. Genuine Syslog Messages Table
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS syslog_messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                source_ip TEXT NOT NULL,
+                source_device_name TEXT DEFAULT '',
+                facility TEXT DEFAULT '',
+                severity TEXT NOT NULL,
+                mnemonic TEXT DEFAULT '',
+                message TEXT NOT NULL,
+                timestamp TEXT NOT NULL
+            );
+        """)
+
+        # 16. SNMP Traps Table
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS snmp_traps (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                source_ip TEXT NOT NULL,
+                source_device_name TEXT DEFAULT '',
+                oid TEXT NOT NULL,
+                trap_type TEXT NOT NULL,
+                payload TEXT NOT NULL,
+                timestamp TEXT NOT NULL
+            );
+        """)
+
+        # 17. Layer 2 VLAN & STP State Table
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS l2_vlan_stp (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                device_id INTEGER NOT NULL,
+                data_type TEXT NOT NULL, -- 'vlan', 'stp', 'duplex'
+                data_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE CASCADE,
+                UNIQUE(device_id, data_type)
+            );
+        """)
+
+        # 18. Network Discovery Runs Table
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS network_discovery_runs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                run_type TEXT NOT NULL DEFAULT 'manual', -- 'manual', 'automatic', 'cdp', 'snmp'
+                status TEXT NOT NULL DEFAULT 'completed', -- 'running', 'completed', 'failed'
+                start_time TEXT NOT NULL,
+                end_time TEXT,
+                devices_found INTEGER DEFAULT 0,
+                links_found INTEGER DEFAULT 0,
+                new_devices INTEGER DEFAULT 0,
+                removed_devices INTEGER DEFAULT 0,
+                topology_changes INTEGER DEFAULT 0,
+                summary TEXT DEFAULT '',
+                details_json TEXT DEFAULT '{}'
+            );
+        """)
+
+        # 19. Discovered Topology Changes Log
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS discovered_topology_changes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                run_id INTEGER,
+                change_type TEXT NOT NULL, -- 'device_added', 'device_removed', 'link_added', 'link_removed', 'cdp_peer_found'
+                target_name TEXT NOT NULL,
+                details TEXT DEFAULT '',
+                timestamp TEXT NOT NULL,
+                FOREIGN KEY (run_id) REFERENCES network_discovery_runs(id) ON DELETE CASCADE
+            );
+        """)
+
+        # 20. Configuration Drift Records Table
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS config_drift_records (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                device_id INTEGER NOT NULL,
+                device_name TEXT NOT NULL,
+                baseline_backup_id INTEGER,
+                current_backup_id INTEGER NOT NULL,
+                detected_at TEXT NOT NULL,
+                has_drift INTEGER DEFAULT 0,
+                drift_categories TEXT DEFAULT '[]', -- JSON array: ['interfaces', 'ip_addresses', 'shutdown_state', 'vlans', 'routing']
+                diff_text TEXT DEFAULT '',
+                summary TEXT DEFAULT '',
+                status TEXT DEFAULT 'detected', -- 'detected', 'acknowledged', 'restored'
+                FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE CASCADE,
+                FOREIGN KEY (baseline_backup_id) REFERENCES config_backups(id) ON DELETE SET NULL,
+                FOREIGN KEY (current_backup_id) REFERENCES config_backups(id) ON DELETE CASCADE
+            );
+        """)
+
+        # 21. Automated Fault Recovery Recommendations Table
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS recovery_recommendations (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                incident_id INTEGER,
+                device_id INTEGER NOT NULL,
+                device_name TEXT NOT NULL,
+                interface_name TEXT DEFAULT '',
+                fault_type TEXT NOT NULL,
+                root_cause TEXT NOT NULL,
+                proposed_commands TEXT NOT NULL,
+                explanation TEXT NOT NULL,
+                expected_outcome TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending_approval', -- 'pending_approval', 'approved', 'rejected', 'executed_success', 'executed_failed'
+                approved_by TEXT DEFAULT '',
+                approved_at TEXT,
+                executed_at TEXT,
+                command_output TEXT DEFAULT '',
+                verification_output TEXT DEFAULT '',
+                rollback_commands TEXT DEFAULT '',
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE CASCADE,
+                FOREIGN KEY (incident_id) REFERENCES fault_incidents(id) ON DELETE SET NULL
+            );
+        """)
+
+        # 22. Recovery Audit Logs Table
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS recovery_audit_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                recovery_id INTEGER,
+                device_id INTEGER NOT NULL,
+                device_name TEXT NOT NULL,
+                action TEXT NOT NULL, -- 'approved', 'rejected', 'executed', 'verified', 'rolled_back'
+                commands_executed TEXT DEFAULT '',
+                execution_output TEXT DEFAULT '',
+                verification_result TEXT DEFAULT '',
+                operator TEXT DEFAULT 'admin',
+                timestamp TEXT NOT NULL,
+                FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE CASCADE
+            );
+        """)
+
+        # 23. Network Impact Reports Table
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS network_impact_reports (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                incident_id INTEGER,
+                root_device_id INTEGER,
+                root_device_name TEXT NOT NULL,
+                root_cause TEXT NOT NULL,
+                impact_severity TEXT NOT NULL DEFAULT 'MEDIUM', -- 'CRITICAL', 'HIGH', 'MEDIUM', 'LOW'
+                affected_devices TEXT NOT NULL, -- JSON array
+                affected_links TEXT NOT NULL,   -- JSON array
+                affected_interfaces TEXT NOT NULL, -- JSON array
+                affected_subnets TEXT NOT NULL, -- JSON array
+                total_affected_count INTEGER DEFAULT 0,
+                confirmed_down_count INTEGER DEFAULT 0,
+                suspected_count INTEGER DEFAULT 0,
+                evidence TEXT NOT NULL,         -- JSON array
+                created_at TEXT NOT NULL
+            );
+        """)
+
+        # Migration: dynamically ensure new columns exist for live syncing
+        cursor.execute("PRAGMA table_info(config_backups);")
+        existing_backup_cols = [row["name"] for row in cursor.fetchall()]
+        if "config_text" not in existing_backup_cols:
+            cursor.execute("ALTER TABLE config_backups ADD COLUMN config_text TEXT DEFAULT '';")
+
         # Migration: dynamically ensure new columns exist for live syncing
         cursor.execute("PRAGMA table_info(devices);")
         existing_dev_cols = [row["name"] for row in cursor.fetchall()]
@@ -108,6 +430,26 @@ def init_db():
         existing_link_cols = [row["name"] for row in cursor.fetchall()]
         if "gns3_link_id" not in existing_link_cols:
             cursor.execute("ALTER TABLE topology_links ADD COLUMN gns3_link_id TEXT;")
+        if "source_port_label" not in existing_link_cols:
+            cursor.execute("ALTER TABLE topology_links ADD COLUMN source_port_label TEXT DEFAULT '';")
+        if "target_port_label" not in existing_link_cols:
+            cursor.execute("ALTER TABLE topology_links ADD COLUMN target_port_label TEXT DEFAULT '';")
+        if "is_manual" not in existing_link_cols:
+            cursor.execute("ALTER TABLE topology_links ADD COLUMN is_manual INTEGER DEFAULT 0;")
+
+        # Auto-seed default connection configurations for devices lacking one
+        cursor.execute("SELECT id, name, device_type FROM devices;")
+        all_devs = cursor.fetchall()
+        now_ts = datetime.now().isoformat()
+        for d in all_devs:
+            d_id = d["id"]
+            d_type = (d["device_type"] or "").lower()
+            platform = "vpcs" if ("router" in d_type or "pc" in d_type) else ("cisco_ios" if "cisco" in d_type else "generic")
+            conn_type = "none" if "switch" in d_type else "console"
+            cursor.execute("""
+                INSERT OR IGNORE INTO device_connections (device_id, connection_type, platform, host, port, username, password, enable_password, timeout_seconds, created_at, updated_at)
+                VALUES (?, ?, ?, '127.0.0.1', 5000, '', '', '', 8, ?, ?);
+            """, (d_id, conn_type, platform, now_ts, now_ts))
 
         # Insert default settings if not already present
         default_settings = {
@@ -405,7 +747,11 @@ def get_all_topology_links() -> List[Dict[str, Any]]:
     with get_db_connection() as conn:
         cursor = conn.cursor()
         cursor.execute("""
-            SELECT tl.id, tl.source_device_id, tl.target_device_id, tl.link_type, tl.label, tl.gns3_link_id, tl.created_at,
+            SELECT tl.id, tl.source_device_id, tl.target_device_id, tl.link_type, tl.label, tl.gns3_link_id,
+                   COALESCE(tl.source_port_label, '') AS source_port_label,
+                   COALESCE(tl.target_port_label, '') AS target_port_label,
+                   COALESCE(tl.is_manual, 0) AS is_manual,
+                   tl.created_at,
                    d1.name AS source_name, d1.ip_address AS source_ip, d1.status AS source_status, d1.power_state AS source_power,
                    d2.name AS target_name, d2.ip_address AS target_ip, d2.status AS target_status, d2.power_state AS target_power
             FROM topology_links tl
@@ -415,18 +761,40 @@ def get_all_topology_links() -> List[Dict[str, Any]]:
         """)
         return [dict(row) for row in cursor.fetchall()]
 
-def create_topology_link(source_id: int, target_id: int, link_type: str = "manual", label: str = "", gns3_link_id: Optional[str] = None) -> int:
+def create_topology_link(
+    source_id: int,
+    target_id: int,
+    link_type: str = "manual",
+    label: str = "",
+    gns3_link_id: Optional[str] = None,
+    source_port_label: str = "",
+    target_port_label: str = "",
+    is_manual: int = 1
+) -> int:
     if source_id == target_id:
         raise ValueError("Cannot link a device to itself.")
     # Standardize order to avoid duplicate undirected links (A-B and B-A)
-    s_id, t_id = (source_id, target_id) if source_id < target_id else (target_id, source_id)
+    if source_id < target_id:
+        s_id, t_id = source_id, target_id
+        s_lbl, t_lbl = source_port_label, target_port_label
+    else:
+        s_id, t_id = target_id, source_id
+        s_lbl, t_lbl = target_port_label, source_port_label
+
     now = datetime.now().isoformat()
     with get_db_connection() as conn:
         cursor = conn.cursor()
         cursor.execute("""
-            INSERT OR IGNORE INTO topology_links (source_device_id, target_device_id, link_type, label, gns3_link_id, created_at)
-            VALUES (?, ?, ?, ?, ?, ?);
-        """, (s_id, t_id, link_type, label, gns3_link_id, now))
+            INSERT INTO topology_links (source_device_id, target_device_id, link_type, label, gns3_link_id, source_port_label, target_port_label, is_manual, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(source_device_id, target_device_id) DO UPDATE SET
+                link_type = excluded.link_type,
+                label = CASE WHEN excluded.label != '' THEN excluded.label ELSE topology_links.label END,
+                gns3_link_id = COALESCE(excluded.gns3_link_id, topology_links.gns3_link_id),
+                source_port_label = CASE WHEN excluded.source_port_label != '' THEN excluded.source_port_label ELSE topology_links.source_port_label END,
+                target_port_label = CASE WHEN excluded.target_port_label != '' THEN excluded.target_port_label ELSE topology_links.target_port_label END,
+                is_manual = excluded.is_manual;
+        """, (s_id, t_id, link_type, label, gns3_link_id, s_lbl, t_lbl, is_manual, now))
         conn.commit()
         return cursor.lastrowid
 
@@ -441,3 +809,1000 @@ def delete_topology_link_by_gns3_id(gns3_link_id: str):
         cursor = conn.cursor()
         cursor.execute("DELETE FROM topology_links WHERE gns3_link_id = ?;", (gns3_link_id.strip(),))
         conn.commit()
+
+
+# ==========================================
+# DEVICE CONNECTION CONFIGURATIONS HELPERS
+# ==========================================
+
+def get_device_connection(device_id: int) -> Optional[Dict[str, Any]]:
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM device_connections WHERE device_id = ?;", (device_id,))
+        row = cursor.fetchone()
+        return dict(row) if row else None
+
+def upsert_device_connection(
+    device_id: int,
+    connection_type: str,
+    platform: str,
+    host: str = "127.0.0.1",
+    port: int = 5000,
+    username: str = "",
+    password: str = "",
+    enable_password: str = "",
+    timeout_seconds: int = 8
+) -> Dict[str, Any]:
+    now = datetime.now().isoformat()
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT INTO device_connections (device_id, connection_type, platform, host, port, username, password, enable_password, timeout_seconds, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(device_id) DO UPDATE SET
+                connection_type = excluded.connection_type,
+                platform = excluded.platform,
+                host = excluded.host,
+                port = excluded.port,
+                username = excluded.username,
+                password = CASE WHEN excluded.password != '' THEN excluded.password ELSE device_connections.password END,
+                enable_password = CASE WHEN excluded.enable_password != '' THEN excluded.enable_password ELSE device_connections.enable_password END,
+                timeout_seconds = excluded.timeout_seconds,
+                updated_at = excluded.updated_at;
+        """, (device_id, connection_type.strip(), platform.strip(), host.strip(), port, username.strip(), password.strip(), enable_password.strip(), timeout_seconds, now, now))
+        conn.commit()
+    return get_device_connection(device_id)
+
+
+# ==========================================
+# INTERFACE AUDIT LOGS HELPERS
+# ==========================================
+
+def create_interface_audit_log(
+    device_id: int,
+    device_name: str,
+    interface_name: str,
+    action: str,
+    result_status: str,
+    details: str = ""
+) -> int:
+    now = datetime.now().isoformat()
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT INTO interface_audit_logs (device_id, device_name, interface_name, action, result_status, details, timestamp)
+            VALUES (?, ?, ?, ?, ?, ?, ?);
+        """, (device_id, device_name.strip(), interface_name.strip(), action.strip(), result_status.strip(), details.strip(), now))
+        conn.commit()
+        return cursor.lastrowid
+
+def get_interface_audit_logs(device_id: Optional[int] = None, limit: int = 50) -> List[Dict[str, Any]]:
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        if device_id:
+            cursor.execute("""
+                SELECT * FROM interface_audit_logs
+                WHERE device_id = ?
+                ORDER BY id DESC LIMIT ?;
+            """, (device_id, limit))
+        else:
+            cursor.execute("""
+                SELECT * FROM interface_audit_logs
+                ORDER BY id DESC LIMIT ?;
+            """, (limit,))
+        return [dict(row) for row in cursor.fetchall()]
+
+
+# ==========================================
+# CONFIGURATION BACKUPS HELPERS
+# ==========================================
+
+def create_config_backup(
+    device_id: int,
+    device_name: str,
+    timestamp: str,
+    result_status: str,
+    config_source: str,
+    file_path: str = "",
+    config_size: int = 0,
+    checksum: str = "",
+    details: str = ""
+) -> int:
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT INTO config_backups (device_id, device_name, timestamp, result_status, config_source, file_path, config_size, checksum, details)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+        """, (device_id, device_name.strip(), timestamp, result_status, config_source, file_path, config_size, checksum, details))
+        conn.commit()
+        return cursor.lastrowid
+
+def get_config_backups(device_id: Optional[int] = None, limit: int = 100) -> List[Dict[str, Any]]:
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        if device_id:
+            cursor.execute("""
+                SELECT * FROM config_backups
+                WHERE device_id = ?
+                ORDER BY id DESC LIMIT ?;
+            """, (device_id, limit))
+        else:
+            cursor.execute("""
+                SELECT * FROM config_backups
+                ORDER BY id DESC LIMIT ?;
+            """, (limit,))
+        return [dict(row) for row in cursor.fetchall()]
+
+def get_config_backup_by_id(backup_id: int) -> Optional[Dict[str, Any]]:
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM config_backups WHERE id = ?;", (backup_id,))
+        row = cursor.fetchone()
+        return dict(row) if row else None
+
+def delete_config_backup(backup_id: int) -> bool:
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM config_backups WHERE id = ?;", (backup_id,))
+        conn.commit()
+        return cursor.rowcount > 0
+
+
+# ==========================================
+# INTERFACE MONITORING HELPERS (FEATURE 1)
+# ==========================================
+
+def upsert_device_interface(
+    device_id: int,
+    interface_name: str,
+    ip_address: str = "",
+    mac_address: str = "",
+    admin_status: str = "up",
+    oper_status: str = "up",
+    description: str = "",
+    speed: str = "auto",
+    duplex: str = "auto",
+    in_octets: int = 0,
+    out_octets: int = 0,
+    in_errors: int = 0,
+    out_errors: int = 0
+) -> Dict[str, Any]:
+    now_ts = datetime.now().isoformat()
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT id, admin_status, oper_status, in_errors, out_errors FROM device_interfaces
+            WHERE device_id = ? AND interface_name = ?;
+        """, (device_id, interface_name))
+        existing = cursor.fetchone()
+        
+        status_changed = False
+        prev_oper = None
+        prev_admin = None
+        if existing:
+            prev_oper = existing["oper_status"]
+            prev_admin = existing["admin_status"]
+            if prev_oper != oper_status or prev_admin != admin_status:
+                status_changed = True
+
+            cursor.execute("""
+                UPDATE device_interfaces
+                SET ip_address = ?, mac_address = ?, admin_status = ?, oper_status = ?,
+                    description = ?, speed = ?, duplex = ?, in_octets = ?, out_octets = ?,
+                    in_errors = ?, out_errors = ?, last_change = CASE WHEN ? THEN ? ELSE last_change END,
+                    updated_at = ?
+                WHERE device_id = ? AND interface_name = ?;
+            """, (
+                ip_address, mac_address, admin_status, oper_status,
+                description, speed, duplex, in_octets, out_octets,
+                in_errors, out_errors, 1 if status_changed else 0, now_ts,
+                now_ts, device_id, interface_name
+            ))
+        else:
+            cursor.execute("""
+                INSERT INTO device_interfaces (
+                    device_id, interface_name, ip_address, mac_address, admin_status, oper_status,
+                    description, speed, duplex, in_octets, out_octets, in_errors, out_errors,
+                    last_change, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+            """, (
+                device_id, interface_name, ip_address, mac_address, admin_status, oper_status,
+                description, speed, duplex, in_octets, out_octets, in_errors, out_errors,
+                now_ts, now_ts
+            ))
+
+        conn.commit()
+        return {
+            "status_changed": status_changed,
+            "prev_oper": prev_oper,
+            "prev_admin": prev_admin,
+            "curr_oper": oper_status,
+            "curr_admin": admin_status
+        }
+
+def record_interface_history(
+    device_id: int,
+    interface_name: str,
+    oper_status: str,
+    admin_status: str,
+    details: str = ""
+):
+    now_ts = datetime.now().isoformat()
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT INTO interface_history (device_id, interface_name, oper_status, admin_status, timestamp, details)
+            VALUES (?, ?, ?, ?, ?, ?);
+        """, (device_id, interface_name, oper_status, admin_status, now_ts, details))
+        conn.commit()
+
+def get_device_interfaces(device_id: Optional[int] = None) -> List[Dict[str, Any]]:
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        if device_id:
+            cursor.execute("""
+                SELECT di.*, d.name as device_name, d.ip_address as device_ip
+                FROM device_interfaces di
+                JOIN devices d ON di.device_id = d.id
+                WHERE di.device_id = ?
+                ORDER BY di.interface_name ASC;
+            """, (device_id,))
+        else:
+            cursor.execute("""
+                SELECT di.*, d.name as device_name, d.ip_address as device_ip
+                FROM device_interfaces di
+                JOIN devices d ON di.device_id = d.id
+                ORDER BY d.name ASC, di.interface_name ASC;
+            """)
+        return [dict(row) for row in cursor.fetchall()]
+
+def get_interface_history(device_id: Optional[int] = None, limit: int = 100) -> List[Dict[str, Any]]:
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        if device_id:
+            cursor.execute("""
+                SELECT ih.*, d.name as device_name
+                FROM interface_history ih
+                JOIN devices d ON ih.device_id = d.id
+                WHERE ih.device_id = ?
+                ORDER BY ih.id DESC LIMIT ?;
+            """, (device_id, limit))
+        else:
+            cursor.execute("""
+                SELECT ih.*, d.name as device_name
+                FROM interface_history ih
+                JOIN devices d ON ih.device_id = d.id
+                ORDER BY ih.id DESC LIMIT ?;
+            """, (limit,))
+        return [dict(row) for row in cursor.fetchall()]
+
+
+# ==========================================
+# LINK FAILURE DETECTION HELPERS (FEATURE 2)
+# ==========================================
+
+def upsert_link_status(
+    topology_link_id: Optional[int],
+    source_device_id: int,
+    source_interface: str,
+    target_device_id: int,
+    target_interface: str,
+    status: str = "active",
+    failure_reason: str = ""
+):
+    now_ts = datetime.now().isoformat()
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT id, status FROM link_status
+            WHERE source_device_id = ? AND target_device_id = ?;
+        """, (source_device_id, target_device_id))
+        row = cursor.fetchone()
+        if row:
+            cursor.execute("""
+                UPDATE link_status
+                SET topology_link_id = ?, source_interface = ?, target_interface = ?,
+                    status = ?, failure_reason = ?, last_checked = ?, updated_at = ?
+                WHERE id = ?;
+            """, (topology_link_id, source_interface, target_interface, status, failure_reason, now_ts, now_ts, row["id"]))
+        else:
+            cursor.execute("""
+                INSERT INTO link_status (
+                    topology_link_id, source_device_id, source_interface,
+                    target_device_id, target_interface, status, failure_reason,
+                    last_checked, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+            """, (
+                topology_link_id, source_device_id, source_interface,
+                target_device_id, target_interface, status, failure_reason,
+                now_ts, now_ts
+            ))
+        conn.commit()
+
+def get_all_link_statuses() -> List[Dict[str, Any]]:
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT ls.*,
+                   d1.name as source_device_name, d1.ip_address as source_ip, d1.status as source_status,
+                   d2.name as target_device_name, d2.ip_address as target_ip, d2.status as target_status
+            FROM link_status ls
+            JOIN devices d1 ON ls.source_device_id = d1.id
+            JOIN devices d2 ON ls.target_device_id = d2.id
+            ORDER BY ls.id ASC;
+        """)
+        return [dict(row) for row in cursor.fetchall()]
+
+
+# ==========================================
+# ROOT CAUSE ANALYSIS HELPERS (FEATURE 3)
+# ==========================================
+
+def create_rca_incident(
+    root_cause_type: str,
+    primary_device_id: Optional[int],
+    primary_device_name: str,
+    title: str,
+    root_cause_summary: str,
+    affected_devices: str,
+    related_symptoms: str,
+    evidence: str,
+    confidence_score: float = 0.95
+) -> int:
+    now_ts = datetime.now().isoformat()
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        # Check if identical active RCA incident exists to avoid duplicates
+        cursor.execute("""
+            SELECT id FROM rca_incidents
+            WHERE status = 'active' AND title = ?;
+        """, (title,))
+        existing = cursor.fetchone()
+        if existing:
+            cursor.execute("""
+                UPDATE rca_incidents
+                SET root_cause_summary = ?, affected_devices = ?, related_symptoms = ?,
+                    evidence = ?, confidence_score = ?
+                WHERE id = ?;
+            """, (root_cause_summary, affected_devices, related_symptoms, evidence, confidence_score, existing["id"]))
+            conn.commit()
+            return existing["id"]
+
+        cursor.execute("""
+            INSERT INTO rca_incidents (
+                root_cause_type, primary_device_id, primary_device_name, title,
+                root_cause_summary, affected_devices, related_symptoms, evidence,
+                confidence_score, status, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?);
+        """, (
+            root_cause_type, primary_device_id, primary_device_name, title,
+            root_cause_summary, affected_devices, related_symptoms, evidence,
+            confidence_score, now_ts
+        ))
+        conn.commit()
+        return cursor.lastrowid
+
+def resolve_rca_incident(rca_id: int):
+    now_ts = datetime.now().isoformat()
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            UPDATE rca_incidents
+            SET status = 'resolved', resolved_at = ?
+            WHERE id = ? AND status = 'active';
+        """, (now_ts, rca_id))
+        conn.commit()
+
+def resolve_rca_incidents_by_title(title: str):
+    now_ts = datetime.now().isoformat()
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            UPDATE rca_incidents
+            SET status = 'resolved', resolved_at = ?
+            WHERE title = ? AND status = 'active';
+        """, (now_ts, title))
+        conn.commit()
+
+def get_active_rca_incidents() -> List[Dict[str, Any]]:
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT * FROM rca_incidents
+            WHERE status = 'active'
+            ORDER BY id DESC;
+        """)
+        return [dict(row) for row in cursor.fetchall()]
+
+def get_rca_history(limit: int = 50) -> List[Dict[str, Any]]:
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT * FROM rca_incidents
+            ORDER BY id DESC LIMIT ?;
+        """, (limit,))
+        return [dict(row) for row in cursor.fetchall()]
+
+
+# ==========================================
+# ROUTING MONITORING HELPERS (FEATURE 4)
+# ==========================================
+
+def upsert_routing_neighbor(
+    device_id: int,
+    protocol: str,
+    neighbor_id: str,
+    neighbor_ip: str,
+    local_interface: str,
+    state: str,
+    priority: int = 1,
+    dead_time: str = ""
+):
+    now_ts = datetime.now().isoformat()
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT INTO routing_neighbors (
+                device_id, protocol, neighbor_id, neighbor_ip, local_interface,
+                state, priority, dead_time, last_change, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(device_id, protocol, neighbor_id) DO UPDATE SET
+                neighbor_ip = excluded.neighbor_ip,
+                local_interface = excluded.local_interface,
+                state = excluded.state,
+                priority = excluded.priority,
+                dead_time = excluded.dead_time,
+                last_change = CASE WHEN routing_neighbors.state != excluded.state THEN ? ELSE routing_neighbors.last_change END,
+                updated_at = ?;
+        """, (
+            device_id, protocol, neighbor_id, neighbor_ip, local_interface,
+            state, priority, dead_time, now_ts, now_ts, now_ts, now_ts
+        ))
+        conn.commit()
+
+def get_routing_neighbors(device_id: Optional[int] = None, protocol: Optional[str] = None) -> List[Dict[str, Any]]:
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        query = """
+            SELECT rn.*, d.name as device_name, d.ip_address as device_ip
+            FROM routing_neighbors rn
+            JOIN devices d ON rn.device_id = d.id
+            WHERE 1=1
+        """
+        params = []
+        if device_id:
+            query += " AND rn.device_id = ?"
+            params.append(device_id)
+        if protocol:
+            query += " AND rn.protocol = ?"
+            params.append(protocol.upper())
+        query += " ORDER BY d.name ASC, rn.protocol ASC, rn.neighbor_id ASC;"
+        cursor.execute(query, params)
+        return [dict(row) for row in cursor.fetchall()]
+
+
+# ==========================================
+# PERFORMANCE METRICS HELPERS (FEATURE 6)
+# ==========================================
+
+def record_device_performance_metric(
+    device_id: int,
+    cpu_utilization_pct: Optional[float],
+    memory_utilization_pct: Optional[float],
+    memory_used_bytes: Optional[int],
+    memory_free_bytes: Optional[int],
+    in_errors_total: int = 0,
+    out_errors_total: int = 0,
+    bandwidth_in_kbps: float = 0.0,
+    bandwidth_out_kbps: float = 0.0
+):
+    now_ts = datetime.now().isoformat()
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT INTO device_performance_metrics (
+                device_id, cpu_utilization_pct, memory_utilization_pct,
+                memory_used_bytes, memory_free_bytes, in_errors_total,
+                out_errors_total, bandwidth_in_kbps, bandwidth_out_kbps, timestamp
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+        """, (
+            device_id, cpu_utilization_pct, memory_utilization_pct,
+            memory_used_bytes, memory_free_bytes, in_errors_total,
+            out_errors_total, bandwidth_in_kbps, bandwidth_out_kbps, now_ts
+        ))
+        conn.commit()
+
+def get_device_performance_history(device_id: int, limit: int = 30) -> List[Dict[str, Any]]:
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT * FROM device_performance_metrics
+            WHERE device_id = ?
+            ORDER BY id DESC LIMIT ?;
+        """, (device_id, limit))
+        rows = cursor.fetchall()
+        return [dict(r) for r in reversed(rows)]
+
+def get_latest_device_performance() -> List[Dict[str, Any]]:
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT m.*, d.name as device_name, d.ip_address as device_ip, d.device_type
+            FROM device_performance_metrics m
+            JOIN devices d ON m.device_id = d.id
+            WHERE m.id IN (
+                SELECT MAX(id) FROM device_performance_metrics GROUP BY device_id
+            )
+            ORDER BY d.id ASC;
+        """)
+        return [dict(row) for row in cursor.fetchall()]
+
+
+# ==========================================
+# SYSLOG & SNMP TRAPS HELPERS (FEATURE 5)
+# ==========================================
+
+def record_syslog_message(
+    source_ip: str,
+    source_device_name: str,
+    facility: str,
+    severity: str,
+    mnemonic: str,
+    message: str
+):
+    now_ts = datetime.now().isoformat()
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT INTO syslog_messages (
+                source_ip, source_device_name, facility, severity, mnemonic, message, timestamp
+            ) VALUES (?, ?, ?, ?, ?, ?, ?);
+        """, (source_ip, source_device_name, facility, severity, mnemonic, message, now_ts))
+        conn.commit()
+
+def get_syslog_messages(limit: int = 100, severity: Optional[str] = None) -> List[Dict[str, Any]]:
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        if severity:
+            cursor.execute("""
+                SELECT * FROM syslog_messages
+                WHERE severity = ?
+                ORDER BY id DESC LIMIT ?;
+            """, (severity.upper(), limit))
+        else:
+            cursor.execute("""
+                SELECT * FROM syslog_messages
+                ORDER BY id DESC LIMIT ?;
+            """, (limit,))
+        return [dict(row) for row in cursor.fetchall()]
+
+def record_snmp_trap(
+    source_ip: str,
+    source_device_name: str,
+    oid: str,
+    trap_type: str,
+    payload: str
+):
+    now_ts = datetime.now().isoformat()
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT INTO snmp_traps (source_ip, source_device_name, oid, trap_type, payload, timestamp)
+            VALUES (?, ?, ?, ?, ?, ?);
+        """, (source_ip, source_device_name, oid, trap_type, payload, now_ts))
+        conn.commit()
+
+def get_snmp_traps(limit: int = 100) -> List[Dict[str, Any]]:
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT * FROM snmp_traps
+            ORDER BY id DESC LIMIT ?;
+        """, (limit,))
+        return [dict(row) for row in cursor.fetchall()]
+
+
+# ==========================================
+# LAYER 2 VLAN, STP & DUPLEX HELPERS (FEATURE 7)
+# ==========================================
+
+def upsert_l2_data(device_id: int, data_type: str, data_json: str):
+    now_ts = datetime.now().isoformat()
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT INTO l2_vlan_stp (device_id, data_type, data_json, updated_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(device_id, data_type) DO UPDATE SET
+                data_json = excluded.data_json,
+                updated_at = excluded.updated_at;
+        """, (device_id, data_type, data_json, now_ts))
+        conn.commit()
+
+def get_l2_data(device_id: Optional[int] = None, data_type: Optional[str] = None) -> List[Dict[str, Any]]:
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        query = """
+            SELECT l.*, d.name as device_name, d.ip_address as device_ip
+            FROM l2_vlan_stp l
+            JOIN devices d ON l.device_id = d.id
+            WHERE 1=1
+        """
+        params = []
+        if device_id:
+            query += " AND l.device_id = ?"
+            params.append(device_id)
+        if data_type:
+            query += " AND l.data_type = ?"
+            params.append(data_type)
+        query += " ORDER BY d.name ASC, l.data_type ASC;"
+        cursor.execute(query, params)
+        return [dict(row) for row in cursor.fetchall()]
+
+
+# ==========================================
+# ADVANCED FEATURE 1: NETWORK DISCOVERY HELPERS
+# ==========================================
+
+def record_discovery_run(
+    run_type: str,
+    status: str,
+    start_time: str,
+    end_time: Optional[str] = None,
+    devices_found: int = 0,
+    links_found: int = 0,
+    new_devices: int = 0,
+    removed_devices: int = 0,
+    topology_changes: int = 0,
+    summary: str = "",
+    details_json: str = "{}"
+) -> int:
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT INTO network_discovery_runs (
+                run_type, status, start_time, end_time, devices_found, links_found,
+                new_devices, removed_devices, topology_changes, summary, details_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+        """, (
+            run_type, status, start_time, end_time, devices_found, links_found,
+            new_devices, removed_devices, topology_changes, summary, details_json
+        ))
+        conn.commit()
+        return cursor.lastrowid
+
+def update_discovery_run(
+    run_id: int,
+    status: str,
+    end_time: str,
+    devices_found: int,
+    links_found: int,
+    new_devices: int,
+    removed_devices: int,
+    topology_changes: int,
+    summary: str,
+    details_json: str = "{}"
+):
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            UPDATE network_discovery_runs SET
+                status = ?, end_time = ?, devices_found = ?, links_found = ?,
+                new_devices = ?, removed_devices = ?, topology_changes = ?,
+                summary = ?, details_json = ?
+            WHERE id = ?;
+        """, (
+            status, end_time, devices_found, links_found,
+            new_devices, removed_devices, topology_changes,
+            summary, details_json, run_id
+        ))
+        conn.commit()
+
+def record_topology_change(run_id: Optional[int], change_type: str, target_name: str, details: str):
+    now_ts = datetime.now().isoformat()
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT INTO discovered_topology_changes (run_id, change_type, target_name, details, timestamp)
+            VALUES (?, ?, ?, ?, ?);
+        """, (run_id, change_type, target_name, details, now_ts))
+        conn.commit()
+
+def get_discovery_runs(limit: int = 20) -> List[Dict[str, Any]]:
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM network_discovery_runs ORDER BY id DESC LIMIT ?;", (limit,))
+        return [dict(row) for row in cursor.fetchall()]
+
+def get_topology_changes(run_id: Optional[int] = None, limit: int = 50) -> List[Dict[str, Any]]:
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        if run_id:
+            cursor.execute("""
+                SELECT * FROM discovered_topology_changes
+                WHERE run_id = ? ORDER BY id DESC LIMIT ?;
+            """, (run_id, limit))
+        else:
+            cursor.execute("""
+                SELECT * FROM discovered_topology_changes
+                ORDER BY id DESC LIMIT ?;
+            """, (limit,))
+        return [dict(row) for row in cursor.fetchall()]
+
+
+# ==========================================
+# ADVANCED FEATURE 2: CONFIGURATION BACKUPS & DRIFT HELPERS
+# ==========================================
+
+def record_config_backup(
+    device_id: int,
+    device_name: str,
+    config_source: str,
+    file_path: str,
+    config_size: int,
+    checksum: str,
+    details: str,
+    config_text: str = "",
+    result_status: str = "success"
+) -> int:
+    now_ts = datetime.now().isoformat()
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT INTO config_backups (
+                device_id, device_name, timestamp, result_status, config_source,
+                file_path, config_size, checksum, details, config_text
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+        """, (
+            device_id, device_name, now_ts, result_status, config_source,
+            file_path, config_size, checksum, details, config_text
+        ))
+        conn.commit()
+        return cursor.lastrowid
+
+def get_config_backups(device_id: Optional[int] = None, limit: int = 30) -> List[Dict[str, Any]]:
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        if device_id:
+            cursor.execute("""
+                SELECT * FROM config_backups
+                WHERE device_id = ? ORDER BY id DESC LIMIT ?;
+            """, (device_id, limit))
+        else:
+            cursor.execute("""
+                SELECT * FROM config_backups
+                ORDER BY id DESC LIMIT ?;
+            """, (limit,))
+        return [dict(row) for row in cursor.fetchall()]
+
+def get_config_backup_by_id(backup_id: int) -> Optional[Dict[str, Any]]:
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM config_backups WHERE id = ?;", (backup_id,))
+        row = cursor.fetchone()
+        return dict(row) if row else None
+
+def record_config_drift(
+    device_id: int,
+    device_name: str,
+    baseline_backup_id: Optional[int],
+    current_backup_id: int,
+    has_drift: bool,
+    drift_categories: List[str],
+    diff_text: str,
+    summary: str,
+    status: str = "detected"
+) -> int:
+    now_ts = datetime.now().isoformat()
+    import json
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT INTO config_drift_records (
+                device_id, device_name, baseline_backup_id, current_backup_id,
+                detected_at, has_drift, drift_categories, diff_text, summary, status
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+        """, (
+            device_id, device_name, baseline_backup_id, current_backup_id,
+            now_ts, 1 if has_drift else 0, json.dumps(drift_categories),
+            diff_text, summary, status
+        ))
+        conn.commit()
+        return cursor.lastrowid
+
+def get_config_drift_records(device_id: Optional[int] = None, limit: int = 30) -> List[Dict[str, Any]]:
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        if device_id:
+            cursor.execute("""
+                SELECT * FROM config_drift_records
+                WHERE device_id = ? ORDER BY id DESC LIMIT ?;
+            """, (device_id, limit))
+        else:
+            cursor.execute("""
+                SELECT * FROM config_drift_records
+                ORDER BY id DESC LIMIT ?;
+            """, (limit,))
+        return [dict(row) for row in cursor.fetchall()]
+
+def get_config_drift_by_id(drift_id: int) -> Optional[Dict[str, Any]]:
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM config_drift_records WHERE id = ?;", (drift_id,))
+        row = cursor.fetchone()
+        return dict(row) if row else None
+
+def update_config_drift_status(drift_id: int, status: str):
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("UPDATE config_drift_records SET status = ? WHERE id = ?;", (status, drift_id))
+        conn.commit()
+
+
+# ==========================================
+# ADVANCED FEATURE 3: AUTOMATED FAULT RECOVERY HELPERS
+# ==========================================
+
+def create_recovery_recommendation(
+    incident_id: Optional[int],
+    device_id: int,
+    device_name: str,
+    interface_name: str,
+    fault_type: str,
+    root_cause: str,
+    proposed_commands: str,
+    explanation: str,
+    expected_outcome: str,
+    rollback_commands: str = ""
+) -> int:
+    now_ts = datetime.now().isoformat()
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        # Avoid creating duplicate pending recommendations for the same device & interface
+        cursor.execute("""
+            SELECT id FROM recovery_recommendations
+            WHERE device_id = ? AND interface_name = ? AND status = 'pending_approval' AND fault_type = ?;
+        """, (device_id, interface_name, fault_type))
+        existing = cursor.fetchone()
+        if existing:
+            return existing["id"]
+
+        cursor.execute("""
+            INSERT INTO recovery_recommendations (
+                incident_id, device_id, device_name, interface_name, fault_type,
+                root_cause, proposed_commands, explanation, expected_outcome,
+                rollback_commands, created_at, status
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_approval');
+        """, (
+            incident_id, device_id, device_name, interface_name, fault_type,
+            root_cause, proposed_commands, explanation, expected_outcome,
+            rollback_commands, now_ts
+        ))
+        conn.commit()
+        return cursor.lastrowid
+
+def get_recovery_recommendations(status: Optional[str] = None, limit: int = 50) -> List[Dict[str, Any]]:
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        if status:
+            cursor.execute("""
+                SELECT * FROM recovery_recommendations
+                WHERE status = ? ORDER BY id DESC LIMIT ?;
+            """, (status, limit))
+        else:
+            cursor.execute("""
+                SELECT * FROM recovery_recommendations
+                ORDER BY id DESC LIMIT ?;
+            """, (limit,))
+        return [dict(row) for row in cursor.fetchall()]
+
+def get_recovery_recommendation_by_id(rec_id: int) -> Optional[Dict[str, Any]]:
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM recovery_recommendations WHERE id = ?;", (rec_id,))
+        row = cursor.fetchone()
+        return dict(row) if row else None
+
+def update_recovery_recommendation(
+    rec_id: int,
+    status: str,
+    approved_by: str = "",
+    approved_at: Optional[str] = None,
+    executed_at: Optional[str] = None,
+    command_output: str = "",
+    verification_output: str = ""
+):
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            UPDATE recovery_recommendations SET
+                status = ?, approved_by = ?, approved_at = ?,
+                executed_at = ?, command_output = ?, verification_output = ?
+            WHERE id = ?;
+        """, (status, approved_by, approved_at, executed_at, command_output, verification_output, rec_id))
+        conn.commit()
+
+def record_recovery_audit(
+    recovery_id: Optional[int],
+    device_id: int,
+    device_name: str,
+    action: str,
+    commands_executed: str,
+    execution_output: str,
+    verification_result: str,
+    operator: str = "admin"
+):
+    now_ts = datetime.now().isoformat()
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT INTO recovery_audit_logs (
+                recovery_id, device_id, device_name, action, commands_executed,
+                execution_output, verification_result, operator, timestamp
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+        """, (
+            recovery_id, device_id, device_name, action, commands_executed,
+            execution_output, verification_result, operator, now_ts
+        ))
+        conn.commit()
+
+def get_recovery_audit_logs(limit: int = 50) -> List[Dict[str, Any]]:
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM recovery_audit_logs ORDER BY id DESC LIMIT ?;", (limit,))
+        return [dict(row) for row in cursor.fetchall()]
+
+
+# ==========================================
+# ADVANCED FEATURE 4: NETWORK IMPACT ANALYSIS HELPERS
+# ==========================================
+
+def record_impact_report(
+    incident_id: Optional[int],
+    root_device_id: Optional[int],
+    root_device_name: str,
+    root_cause: str,
+    impact_severity: str,
+    affected_devices: str,
+    affected_links: str,
+    affected_interfaces: str,
+    affected_subnets: str,
+    total_affected_count: int,
+    confirmed_down_count: int,
+    suspected_count: int,
+    evidence: str
+) -> int:
+    now_ts = datetime.now().isoformat()
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT INTO network_impact_reports (
+                incident_id, root_device_id, root_device_name, root_cause,
+                impact_severity, affected_devices, affected_links, affected_interfaces,
+                affected_subnets, total_affected_count, confirmed_down_count,
+                suspected_count, evidence, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+        """, (
+            incident_id, root_device_id, root_device_name, root_cause,
+            impact_severity, affected_devices, affected_links, affected_interfaces,
+            affected_subnets, total_affected_count, confirmed_down_count,
+            suspected_count, evidence, now_ts
+        ))
+        conn.commit()
+        return cursor.lastrowid
+
+def get_impact_reports(limit: int = 20) -> List[Dict[str, Any]]:
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM network_impact_reports ORDER BY id DESC LIMIT ?;", (limit,))
+        return [dict(row) for row in cursor.fetchall()]
+
+def get_latest_impact_report() -> Optional[Dict[str, Any]]:
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM network_impact_reports ORDER BY id DESC LIMIT 1;")
+        row = cursor.fetchone()
+        return dict(row) if row else None
+
+
+

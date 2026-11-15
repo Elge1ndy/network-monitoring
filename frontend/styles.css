@@ -656,7 +656,7 @@ table.data-table tr:hover td {
 }
 
 .modal-backdrop.show {
-  display: flex;
+  display: flex !important;
 }
 
 .modal-content {
@@ -872,3 +872,459 @@ pre.raw-terminal {
 .btn-power-stop:hover {
   background: rgba(239, 68, 68, 0.2) !important;
 }
+
+/* ===================================================================
+   New Features: Lifecycle, CLI, Interfaces, & Discovery Styles
+   =================================================================== */
+
+.btn-lifecycle-restart {
+  color: #38bdf8 !important;
+  border-color: rgba(56, 189, 248, 0.4) !important;
+}
+.btn-lifecycle-restart:hover {
+  background: rgba(56, 189, 248, 0.2) !important;
+}
+
+.btn-lifecycle-suspend {
+  color: #fbbf24 !important;
+  border-color: rgba(251, 191, 36, 0.4) !important;
+}
+.btn-lifecycle-suspend:hover {
+  background: rgba(251, 191, 36, 0.2) !important;
+}
+
+.btn-lifecycle-refresh {
+  color: #a78bfa !important;
+  border-color: rgba(167, 139, 250, 0.4) !important;
+}
+.btn-lifecycle-refresh:hover {
+  background: rgba(167, 139, 250, 0.2) !important;
+}
+
+/* CLI Terminal Display */
+.cli-terminal-box {
+  background: #050811;
+  border: 1px solid #1e293b;
+  border-radius: var(--radius-sm);
+  padding: 12px;
+  font-family: "Consolas", "Courier New", monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #38bdf8;
+  max-height: 380px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.5);
+}
+
+.cli-bar-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.cli-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(56, 189, 248, 0.12);
+  color: #38bdf8;
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  border-radius: 12px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* Interface Status Badges */
+.badge-if {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.badge-if.up {
+  background: rgba(16, 185, 129, 0.15);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.3);
+}
+.badge-if.admin-down {
+  background: rgba(245, 158, 11, 0.15);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.3);
+}
+.badge-if.down {
+  background: rgba(239, 68, 68, 0.15);
+  color: #f87171;
+  border: 1px solid rgba(239, 68, 68, 0.3);
+}
+
+/* Discovery Project Card */
+.discovery-project-card {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  padding: 16px;
+  margin-bottom: 16px;
+}
+.discovery-project-card.active-proj {
+  border-color: rgba(56, 189, 248, 0.5);
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.1);
+}
+
+/* ===================================================================
+   Feature Three: Configuration Backup & Diff Viewer Styles
+   =================================================================== */
+
+.diff-box {
+  background: #050811;
+  border: 1px solid #1e293b;
+  border-radius: var(--radius-sm);
+  padding: 12px;
+  font-family: "Consolas", "Courier New", monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  max-height: 480px;
+  overflow-y: auto;
+  white-space: pre;
+}
+
+.diff-line {
+  padding: 2px 6px;
+  border-radius: 2px;
+}
+
+.diff-line.added {
+  background: rgba(16, 185, 129, 0.2);
+  color: #34d399;
+  border-left: 3px solid #10b981;
+}
+
+.diff-line.removed {
+  background: rgba(239, 68, 68, 0.2);
+  color: #f87171;
+  border-left: 3px solid #ef4444;
+}
+
+.diff-line.header {
+  color: #38bdf8;
+  font-weight: bold;
+  background: rgba(56, 189, 248, 0.1);
+}
+
+.diff-line.context {
+  color: #94a3b8;
+}
+
+/* ===================================================================
+   Feature Four: Troubleshooting Center Styles
+   =================================================================== */
+
+.troubleshoot-tabs {
+  display: flex;
+  gap: 8px;
+  border-bottom: 1px solid var(--border-color);
+  margin-bottom: 20px;
+  padding-bottom: 8px;
+}
+
+.troubleshoot-tab-btn {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-muted);
+  padding: 8px 16px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  transition: all 0.15s ease;
+}
+
+.troubleshoot-tab-btn:hover {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-main);
+}
+
+.troubleshoot-tab-btn.active {
+  background: var(--accent-blue);
+  color: #ffffff;
+}
+
+.diag-tool-card {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  padding: 18px;
+  margin-bottom: 20px;
+}
+
+.diag-tool-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 14px;
+}
+
+.diag-metric-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.diag-metric-card {
+  background: rgba(15, 23, 42, 0.6);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  padding: 10px;
+  text-align: center;
+}
+
+.diag-metric-val {
+  font-size: 18px;
+  font-weight: 700;
+  margin-top: 4px;
+  font-family: monospace;
+}
+
+.diag-metric-lbl {
+  font-size: 11px;
+  color: var(--text-muted);
+  text-transform: uppercase;
+}
+
+/* Link origin badge */
+.badge-link-gns3 {
+  background: rgba(56, 189, 248, 0.15);
+  color: #38bdf8;
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  border-radius: 10px;
+  padding: 2px 7px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.badge-link-manual {
+  background: rgba(245, 158, 11, 0.15);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.3);
+  border-radius: 10px;
+  padding: 2px 7px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* ==========================================
+   NEW FEATURES (RCA, INTERFACES, PERF, L2)
+   ========================================== */
+
+/* Operational state badges */
+.badge-oper-up {
+  background: rgba(16, 185, 129, 0.15);
+  color: #10b981;
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  border-radius: 12px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.badge-oper-down {
+  background: rgba(239, 68, 68, 0.2);
+  color: #ef4444;
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  border-radius: 12px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.badge-admin-down {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  border-radius: 12px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Root Cause Analysis Cards */
+.rca-card-critical {
+  background: linear-gradient(135deg, rgba(239, 68, 68, 0.1) 0%, rgba(30, 41, 59, 0.8) 100%);
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  border-left: 6px solid #ef4444;
+  border-radius: var(--radius-md);
+  padding: 20px;
+  margin-bottom: 16px;
+  box-shadow: 0 4px 12px rgba(239, 68, 68, 0.15);
+}
+
+.rca-card-healthy {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.1) 0%, rgba(30, 41, 59, 0.8) 100%);
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  border-left: 6px solid #10b981;
+  border-radius: var(--radius-md);
+  padding: 24px;
+  text-align: center;
+  margin-top: 10px;
+}
+
+.rca-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.rca-title {
+  font-size: 18px;
+  font-weight: 700;
+  color: #f8fafc;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rca-confidence-badge {
+  background: rgba(59, 130, 246, 0.2);
+  color: #60a5fa;
+  border: 1px solid rgba(59, 130, 246, 0.4);
+  border-radius: 20px;
+  padding: 4px 12px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.rca-summary {
+  font-size: 14px;
+  color: #cbd5e1;
+  line-height: 1.6;
+  margin-bottom: 16px;
+  background: rgba(15, 23, 42, 0.4);
+  padding: 12px;
+  border-radius: var(--radius-sm);
+}
+
+.rca-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px;
+}
+
+.rca-box {
+  background: rgba(15, 23, 42, 0.6);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  padding: 12px;
+}
+
+.rca-box h5 {
+  font-size: 12px;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+  letter-spacing: 0.5px;
+}
+
+.rca-box ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.rca-box li {
+  font-size: 12px;
+  color: #f1f5f9;
+  margin-bottom: 6px;
+  line-height: 1.4;
+  position: relative;
+  padding-left: 14px;
+}
+
+.rca-box li::before {
+  content: "•";
+  color: #38bdf8;
+  position: absolute;
+  left: 0;
+  font-size: 14px;
+}
+
+/* Performance Progress Bars */
+.perf-card {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  padding: 16px;
+}
+
+.perf-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 14px;
+}
+
+.perf-meter {
+  margin-bottom: 12px;
+}
+
+.perf-meter-top {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+
+.perf-bar-track {
+  height: 8px;
+  background: rgba(15, 23, 42, 0.6);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.perf-bar-fill {
+  height: 100%;
+  border-radius: 4px;
+  transition: width 0.4s ease;
+}
+
+.perf-bar-normal { background: #10b981; }
+.perf-bar-warn { background: #f59e0b; }
+.perf-bar-crit { background: #ef4444; }
+
+/* Duplex Mismatch Banner */
+.mismatch-banner {
+  background: rgba(245, 158, 11, 0.15);
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  border-left: 5px solid #f59e0b;
+  border-radius: var(--radius-md);
+  padding: 14px 18px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #fde68a;
+  font-size: 13px;
+}
+
+
+

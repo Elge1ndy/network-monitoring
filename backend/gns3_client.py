@@ -191,11 +191,62 @@ class GNS3Client:
                     "status": n.get("status", "stopped"),
                     "console": n.get("console"),
                     "console_type": n.get("console_type"),
+                    "console_host": n.get("console_host", "127.0.0.1"),
+                    "ports": n.get("ports", []),
+                    "ports_count": len(n.get("ports", [])),
+                    "compute_id": n.get("compute_id", "local"),
+                    "project_id": project_id,
                     "x": n.get("x", 0),
                     "y": n.get("y", 0),
                     "suggested_type": suggested_type
                 })
             return results
+
+    def get_node(self, project_id: str, node_id: str) -> Dict[str, Any]:
+        """Retrieve real detailed node information from GNS3 server."""
+        if self.api_version == "v3" and not self.token:
+            self.authenticate_v3()
+        self.open_project(project_id)
+        endpoint = f"{self.base_url}/{self.api_version}/projects/{project_id}/nodes/{node_id}"
+        auth = (self.username, self.password) if (self.api_version == "v2" and self.username) else None
+        with httpx.Client(timeout=6.0) as client:
+            res = client.get(endpoint, headers=self._get_headers(), auth=auth)
+            if res.status_code == 401 and self.api_version == "v3":
+                if self.authenticate_v3():
+                    res = client.get(endpoint, headers=self._get_headers())
+            if res.status_code != 200:
+                raise RuntimeError(f"GNS3 node {node_id} query failed: {res.text}")
+            return res.json()
+
+    def restart_node(self, project_id: str, node_id: str) -> bool:
+        """Restart a node (stop, wait, start, verify)."""
+        import time
+        self.stop_node(project_id, node_id)
+        time.sleep(0.8)
+        self.start_node(project_id, node_id)
+        time.sleep(0.5)
+        node = self.get_node(project_id, node_id)
+        return node.get("status") == "started"
+
+    def suspend_node(self, project_id: str, node_id: str) -> bool:
+        """Suspend a node if supported by its virtualization engine."""
+        if self.api_version == "v3" and not self.token:
+            self.authenticate_v3()
+        self.open_project(project_id)
+        endpoint = f"{self.base_url}/{self.api_version}/projects/{project_id}/nodes/{node_id}/suspend"
+        with httpx.Client(timeout=8.0) as client:
+            res = client.post(endpoint, json={}, headers=self._get_headers())
+            return res.status_code in [200, 204]
+
+    def reset_node_console(self, project_id: str, node_id: str) -> bool:
+        """Reset the console telnet proxy for a node."""
+        if self.api_version == "v3" and not self.token:
+            self.authenticate_v3()
+        self.open_project(project_id)
+        endpoint = f"{self.base_url}/{self.api_version}/projects/{project_id}/nodes/{node_id}/console/reset"
+        with httpx.Client(timeout=6.0) as client:
+            res = client.post(endpoint, json={}, headers=self._get_headers())
+            return res.status_code in [200, 204]
 
     def create_node(self, project_id: str, name: str, device_type: str = "PC", compute_id: str = "local", x: int = 0, y: int = 0) -> Dict[str, Any]:
         """Create a new node in GNS3 project."""
@@ -257,9 +308,10 @@ class GNS3Client:
         """Stop a node in GNS3."""
         if self.api_version == "v3" and not self.token:
             self.authenticate_v3()
+        self.open_project(project_id)
         endpoint = f"{self.base_url}/{self.api_version}/projects/{project_id}/nodes/{node_id}/stop"
         with httpx.Client(timeout=8.0) as client:
-            res = client.post(endpoint, headers=self._get_headers())
+            res = client.post(endpoint, json={}, headers=self._get_headers())
             return res.status_code in [200, 204]
 
     def start_all_nodes(self, project_id: str) -> bool:
@@ -269,16 +321,17 @@ class GNS3Client:
         self.open_project(project_id)
         endpoint = f"{self.base_url}/{self.api_version}/projects/{project_id}/nodes/start"
         with httpx.Client(timeout=10.0) as client:
-            res = client.post(endpoint, headers=self._get_headers())
+            res = client.post(endpoint, json={}, headers=self._get_headers())
             return res.status_code in [200, 204]
 
     def stop_all_nodes(self, project_id: str) -> bool:
         """Stop all nodes in GNS3 project."""
         if self.api_version == "v3" and not self.token:
             self.authenticate_v3()
+        self.open_project(project_id)
         endpoint = f"{self.base_url}/{self.api_version}/projects/{project_id}/nodes/stop"
         with httpx.Client(timeout=10.0) as client:
-            res = client.post(endpoint, headers=self._get_headers())
+            res = client.post(endpoint, json={}, headers=self._get_headers())
             return res.status_code in [200, 204]
 
     def get_links(self, project_id: str) -> List[Dict[str, Any]]:
@@ -299,14 +352,35 @@ class GNS3Client:
             for l in links:
                 nodes = l.get("nodes", [])
                 if len(nodes) >= 2:
+                    n0 = nodes[0]
+                    n1 = nodes[1]
+                    lbl0 = ""
+                    lbl1 = ""
+                    if isinstance(n0.get("label"), dict):
+                        lbl0 = n0.get("label", {}).get("text", "")
+                    elif isinstance(n0.get("label"), str):
+                        lbl0 = n0.get("label", "")
+
+                    if isinstance(n1.get("label"), dict):
+                        lbl1 = n1.get("label", {}).get("text", "")
+                    elif isinstance(n1.get("label"), str):
+                        lbl1 = n1.get("label", "")
+
+                    if not lbl0 and n0.get("port_number") is not None:
+                        lbl0 = f"e{n0.get('port_number')}"
+                    if not lbl1 and n1.get("port_number") is not None:
+                        lbl1 = f"e{n1.get('port_number')}"
+
                     results.append({
                         "link_id": l.get("link_id"),
-                        "source_node_id": nodes[0].get("node_id"),
-                        "source_adapter": nodes[0].get("adapter_number"),
-                        "source_port": nodes[0].get("port_number"),
-                        "target_node_id": nodes[1].get("node_id"),
-                        "target_adapter": nodes[1].get("adapter_number"),
-                        "target_port": nodes[1].get("port_number"),
+                        "source_node_id": n0.get("node_id"),
+                        "source_adapter": n0.get("adapter_number", 0),
+                        "source_port": n0.get("port_number", 0),
+                        "source_label": lbl0,
+                        "target_node_id": n1.get("node_id"),
+                        "target_adapter": n1.get("adapter_number", 0),
+                        "target_port": n1.get("port_number", 0),
+                        "target_label": lbl1,
                     })
             return results
 
