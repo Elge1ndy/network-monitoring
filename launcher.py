@@ -15,7 +15,13 @@ import subprocess
 import webbrowser
 from pathlib import Path
 
-BASE_DIR = Path(__file__).resolve().parent
+if getattr(sys, "frozen", False):
+    BASE_DIR = Path(sys.executable).resolve().parent
+    PYTHON_EXE = shutil.which("python") or "python"
+else:
+    BASE_DIR = Path(__file__).resolve().parent
+    PYTHON_EXE = sys.executable
+
 GNS3_TOOLS_DIR = BASE_DIR / "gns3_tools"
 GNS3_GUI_DIR = BASE_DIR / "gns3_gui"
 BACKEND_DIR = BASE_DIR / "backend"
@@ -100,7 +106,7 @@ def start_cisco_consoles_if_needed():
     if not is_port_open(5001):
         print("      [INFO] تشغيل خادم كونسول سيسكو التفاعلي (Ports 5001, 5002, 5003)...")
         subprocess.Popen(
-            [sys.executable, str(CISCO_SERVER_PY)],
+            [PYTHON_EXE, str(CISCO_SERVER_PY)],
             cwd=str(BASE_DIR),
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL
@@ -127,7 +133,7 @@ def check_and_install_dependencies():
         print(f"\n      [INFO] جاري تثبيت الحزم الناقصة ({', '.join(missing)})...")
         req_file = BASE_DIR / "requirements.txt"
         if req_file.exists():
-            subprocess.run([sys.executable, "-m", "pip", "install", "-r", str(req_file)], check=True)
+            subprocess.run([PYTHON_EXE, "-m", "pip", "install", "-r", str(req_file)], check=True)
         else:
             print("      [!] requirements.txt غير موجود.")
 
@@ -152,7 +158,7 @@ def start_gns3_server():
         print("      [INFO] تشغيل خادم GNS3 Server المدمج...")
         server_script = GNS3_TOOLS_DIR / "run_gns3_server.py"
         subprocess.Popen(
-            [sys.executable, str(server_script), "--host", "127.0.0.1", "--port", "3080", "--local"],
+            [PYTHON_EXE, str(server_script), "--host", "127.0.0.1", "--port", "3080", "--local"],
             cwd=str(GNS3_TOOLS_DIR),
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL
@@ -172,7 +178,7 @@ def bootstrap_topology():
     print("[5/6] نشر التوبولوجي وربط أجهزة الشبكة بقاعدة البيانات...")
     bootstrap_py = BACKEND_DIR / "bootstrap.py"
     if bootstrap_py.exists():
-        subprocess.run([sys.executable, str(bootstrap_py)], cwd=str(BASE_DIR))
+        subprocess.run([PYTHON_EXE, str(bootstrap_py)], cwd=str(BASE_DIR))
 
 
 def launch_gns3_gui():
@@ -290,7 +296,7 @@ def run_switch_setup():
     print("=" * 79 + "\n")
     script = BASE_DIR / "setup_cisco_switch.py"
     if script.exists():
-        subprocess.run([sys.executable, str(script)], cwd=str(BASE_DIR))
+        subprocess.run([PYTHON_EXE, str(script)], cwd=str(BASE_DIR))
     else:
         print("[-] setup_cisco_switch.py not found.")
     input("\nاضغط Enter للعودة إلى القائمة الرئيسية...")

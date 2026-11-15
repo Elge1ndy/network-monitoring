@@ -50,3 +50,5 @@ dynamips_log.txt
 # Temporary files and Office locks
 ~$*
 *.tmp
+*.spec
+

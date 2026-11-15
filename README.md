@@ -243,7 +243,7 @@ python scripts/verify_advanced_features.py
 - GNS3: GNS3 2.2+ or 3.0+ (Optional, for live simulator topology).
 
 ### One-Click System Startup
-Double-click the **`START_SYSTEM.bat`** file in the project root:
+Double-click the **`START_SYSTEM.exe`** standalone executable (or `START_SYSTEM.bat`) in the project root:
 - Automatically starts the GNS3 VM and local server (Port 3080).
 - Boots network devices (R1, SW1, SW2, PC1-PC4).
 - Starts the FastAPI backend web server (Port 8000).
