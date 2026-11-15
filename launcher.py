@@ -341,16 +341,7 @@ def check_system_health():
     input("اضغط Enter للعودة إلى القائمة الرئيسية...")
 
 
-def main():
-    if len(sys.argv) > 1:
-        arg = sys.argv[1].lower()
-        if arg in ["--start", "-s", "start"]:
-            start_all_services()
-            return
-        elif arg in ["--stop", "stop"]:
-            stop_all_services()
-            return
-
+def show_menu():
     while True:
         os.system("cls" if os.name == "nt" else "clear")
         print("=" * 79)
@@ -396,6 +387,20 @@ def main():
         else:
             print("[!] خيار غير صحيح.")
             time.sleep(1)
+
+
+def main():
+    if len(sys.argv) > 1:
+        arg = sys.argv[1].lower()
+        if arg in ["--stop", "stop"]:
+            stop_all_services()
+            return
+        elif arg in ["--menu", "-m", "menu"]:
+            show_menu()
+            return
+
+    # Direct launch by default without waiting or asking for any menu choice
+    start_all_services()
 
 
 if __name__ == "__main__":
