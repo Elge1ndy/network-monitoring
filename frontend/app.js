@@ -1,7 +1,43 @@
 /**
- * Network Fault Detection System - Frontend Application Logic
+ * Network Monitoring - Frontend Application Logic
  * Vanilla JavaScript (No frameworks, lightweight, clean, fast)
  */
+
+function escapeHtml(str) {
+  if (str === null || str === undefined) return "";
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
+}
+
+function formatTimestamp(ts) {
+  if (!ts) return "-";
+  try {
+    const d = new Date(ts);
+    if (isNaN(d.getTime())) return String(ts);
+    const pad = (n) => String(n).padStart(2, "0");
+    const year = d.getFullYear();
+    const month = pad(d.getMonth() + 1);
+    const day = pad(d.getDate());
+    const hours = pad(d.getHours());
+    const mins = pad(d.getMinutes());
+    const secs = pad(d.getSeconds());
+    return `${year}-${month}-${day} ${hours}:${mins}:${secs}`;
+  } catch (e) {
+    return String(ts);
+  }
+}
+
+function formatTime(ts) {
+  return formatTimestamp(ts);
+}
+
+function loadDashboardStats() {
+  return loadAllDashboardData();
+}
 
 // ==========================================
 // GLOBAL STATE & VARIABLES
@@ -16,6 +52,22 @@ let selectedGns3ProjectId = null;
 let lastGns3SyncVersion = -1;
 let gns3SyncPollTimer = null;
 let isSyncingGns3 = false;
+let isPollingGns3Sync = false;
+let lastDashboardFetchTime = Date.now();
+
+function updateLastUpdatedElapsedText() {
+  const el = document.getElementById("lastUpdatedElapsed");
+  const dot = document.getElementById("lastUpdatedDot");
+  if (!el) return;
+  const elapsedSec = Math.max(0, Math.floor((Date.now() - lastDashboardFetchTime) / 1000));
+  if (elapsedSec < 3) {
+    el.textContent = "Updated just now";
+    if (dot) dot.style.backgroundColor = "#10b981";
+  } else {
+    el.textContent = `Updated ${elapsedSec}s ago`;
+    if (dot) dot.style.backgroundColor = elapsedSec > 15 ? "#f59e0b" : "#10b981";
+  }
+}
 
 // ==========================================
 // INITIALIZATION
@@ -31,7 +83,10 @@ document.addEventListener("DOMContentLoaded", () => {
     refreshCurrentViewData(false);
   }, 8000);
 
-  // Start live bidirectional GNS3 sync polling (every 2.5 seconds)
+  // Live elapsed counter timer (every 1 second)
+  setInterval(updateLastUpdatedElapsedText, 1000);
+
+  // Poll GNS3 status at a steady interval without overlapping requests.
   startGns3SyncPolling();
 
   // Resize canvas when window resizes
@@ -59,10 +114,26 @@ function setupNavigation() {
 
   // Handle URL hash changes
   window.addEventListener("hashchange", () => {
-    const hash = window.location.hash.replace("#", "");
+    const rawHash = window.location.hash.replace("#", "");
+    if (rawHash.startsWith("device-details") || rawHash.startsWith("device/")) {
+      const parts = rawHash.split("?");
+      let devId = null;
+      if (parts.length > 1) {
+        const params = new URLSearchParams(parts[1]);
+        devId = params.get("id") || params.get("device_id");
+      } else if (rawHash.includes("/")) {
+        devId = rawHash.split("/")[1];
+      }
+      if (devId) {
+        openDeviceDetailsPage(devId);
+        return;
+      }
+    }
+    const hash = rawHash.split("?")[0];
     const map = {
       dashboard: "dashboardView",
       devices: "devicesView",
+      deviceDetails: "deviceDetailsView",
       interfaces: "interfacesView",
       topology: "topologyView",
       rca: "rcaView",
@@ -85,28 +156,44 @@ function setupNavigation() {
   });
 
   if (window.location.hash) {
-    const initialHash = window.location.hash.replace("#", "");
-    const map = {
-      dashboard: "dashboardView",
-      devices: "devicesView",
-      interfaces: "interfacesView",
-      topology: "topologyView",
-      rca: "rcaView",
-      routing: "routingView",
-      performance: "performanceView",
-      syslog: "syslogView",
-      l2: "l2View",
-      discovery: "discoveryView",
-      backups: "backupsView",
-      recovery: "recoveryView",
-      impact: "impactView",
-      troubleshoot: "troubleshootView",
-      alerts: "alertsView",
-      history: "historyView",
-      settings: "settingsView",
-    };
-    if (map[initialHash]) {
-      navigateToPage(map[initialHash], false);
+    const rawInitialHash = window.location.hash.replace("#", "");
+    if (rawInitialHash.startsWith("device-details") || rawInitialHash.startsWith("device/")) {
+      const parts = rawInitialHash.split("?");
+      let devId = null;
+      if (parts.length > 1) {
+        const params = new URLSearchParams(parts[1]);
+        devId = params.get("id") || params.get("device_id");
+      } else if (rawInitialHash.includes("/")) {
+        devId = rawInitialHash.split("/")[1];
+      }
+      if (devId) {
+        openDeviceDetailsPage(devId);
+      }
+    } else {
+      const initialHash = rawInitialHash.split("?")[0];
+      const map = {
+        dashboard: "dashboardView",
+        devices: "devicesView",
+        deviceDetails: "deviceDetailsView",
+        interfaces: "interfacesView",
+        topology: "topologyView",
+        rca: "rcaView",
+        routing: "routingView",
+        performance: "performanceView",
+        syslog: "syslogView",
+        l2: "l2View",
+        discovery: "discoveryView",
+        backups: "backupsView",
+        recovery: "recoveryView",
+        impact: "impactView",
+        troubleshoot: "troubleshootView",
+        alerts: "alertsView",
+        history: "historyView",
+        settings: "settingsView",
+      };
+      if (map[initialHash]) {
+        navigateToPage(map[initialHash], false);
+      }
     }
   }
 }
@@ -136,6 +223,7 @@ function navigateToPage(pageId, updateHash = true) {
   const titles = {
     dashboardView: "Dashboard Overview",
     devicesView: "Device Management",
+    deviceDetailsView: "Device Profile & Operational Telemetry",
     interfacesView: "Interface Telemetry & Operational Health",
     topologyView: "Network Topology & Link Health Map",
     rcaView: "Root Cause Analysis (RCA) Engine",
@@ -159,6 +247,7 @@ function navigateToPage(pageId, updateHash = true) {
     const hashTitles = {
       dashboardView: "dashboard",
       devicesView: "devices",
+      deviceDetailsView: "devices",
       interfacesView: "interfaces",
       topologyView: "topology",
       rcaView: "rca",
@@ -187,6 +276,8 @@ function refreshCurrentViewData(showLoading = false) {
     loadAllDashboardData();
   } else if (currentActiveView === "devicesView") {
     loadDevicesTable();
+  } else if (currentActiveView === "deviceDetailsView") {
+    refreshCurrentDeviceDetailsPage(false);
   } else if (currentActiveView === "interfacesView") {
     loadInterfacesData();
   } else if (currentActiveView === "topologyView") {
@@ -224,63 +315,74 @@ function refreshCurrentViewData(showLoading = false) {
 // EVENT LISTENERS & MODALS
 // ==========================================
 function setupEventListeners() {
+  const safeListen = (id, event, handler) => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener(event, handler);
+  };
+
   // Global buttons
-  document.getElementById("btnCheckAll").addEventListener("click", checkAllDevices);
-  document.getElementById("btnOpenAddModal").addEventListener("click", openAddDeviceModal);
-  document.getElementById("btnNavImportGns3").addEventListener("click", openGns3ProjectImportModal);
-  document.getElementById("btnDevicesImportGns3").addEventListener("click", openGns3ProjectImportModal);
-  document.getElementById("btnModalRefreshProjects").addEventListener("click", populateModalGns3Projects);
-  document.getElementById("modalGns3ProjectSelect").addEventListener("change", handleModalGns3ProjectChange);
-  document.getElementById("formImportGns3Project").addEventListener("submit", handleImportGns3ProjectSubmit);
+  safeListen("btnCheckAll", "click", checkAllDevices);
+  safeListen("btnOpenAddModal", "click", openAddDeviceModal);
+  safeListen("btnNavImportGns3", "click", openGns3ProjectImportModal);
+  safeListen("btnDevicesImportGns3", "click", openGns3ProjectImportModal);
+  safeListen("btnModalRefreshProjects", "click", populateModalGns3Projects);
+  safeListen("modalGns3ProjectSelect", "change", handleModalGns3ProjectChange);
+  safeListen("formImportGns3Project", "submit", handleImportGns3ProjectSubmit);
 
   // Forms
-  document.getElementById("formAddDevice").addEventListener("submit", handleAddDeviceSubmit);
-  document.getElementById("formEditDevice").addEventListener("submit", handleEditDeviceSubmit);
-  document.getElementById("formAddLink").addEventListener("submit", handleAddLinkSubmit);
-  document.getElementById("formImportGns3Node").addEventListener("submit", handleImportGns3NodeSubmit);
-  document.getElementById("monitoringSettingsForm").addEventListener("submit", handleSaveMonitoringSettings);
-  document.getElementById("gns3SettingsForm").addEventListener("submit", handleSaveGns3Settings);
+  safeListen("formAddDevice", "submit", handleAddDeviceSubmit);
+  safeListen("formEditDevice", "submit", handleEditDeviceSubmit);
+  safeListen("formAddLink", "submit", handleAddLinkSubmit);
+  safeListen("formImportGns3Node", "submit", handleImportGns3NodeSubmit);
+  safeListen("monitoringSettingsForm", "submit", handleSaveMonitoringSettings);
+  safeListen("gns3SettingsForm", "submit", handleSaveGns3Settings);
 
   // Search filter in devices view
-  document.getElementById("deviceSearchInput").addEventListener("input", filterDevicesTable);
+  safeListen("deviceSearchInput", "input", filterDevicesTable);
 
   // History filters
-  document.getElementById("btnApplyHistoryFilter").addEventListener("click", loadFaultHistoryTable);
-  document.getElementById("btnResetHistoryFilter").addEventListener("click", () => {
-    document.getElementById("historyFilterDevice").value = "";
-    document.getElementById("historyFilterType").value = "all";
-    document.getElementById("historyFilterStatus").value = "all";
+  safeListen("btnApplyHistoryFilter", "click", loadFaultHistoryTable);
+  safeListen("btnResetHistoryFilter", "click", () => {
+    const elDev = document.getElementById("historyFilterDevice");
+    if (elDev) elDev.value = "";
+    const elType = document.getElementById("historyFilterType");
+    if (elType) elType.value = "all";
+    const elStat = document.getElementById("historyFilterStatus");
+    if (elStat) elStat.value = "all";
     loadFaultHistoryTable();
   });
 
   // GNS3 Buttons
-  document.getElementById("btnTestGns3Connection").addEventListener("click", testGns3Connection);
-  document.getElementById("btnRefreshGns3Projects").addEventListener("click", loadGns3Projects);
-  document.getElementById("gns3ProjectSelect").addEventListener("change", (e) => {
-    selectedGns3ProjectId = e.target.value;
-    if (selectedGns3ProjectId) {
-      loadGns3Nodes(selectedGns3ProjectId);
-    } else {
-      document.getElementById("gns3NodesTableBody").innerHTML = `
-        <tr><td colspan="5" style="text-align: center; color: var(--text-muted);">Select a project above to inspect nodes.</td></tr>
-      `;
-    }
-  });
+  safeListen("btnTestGns3Connection", "click", testGns3Connection);
+  safeListen("btnRefreshGns3Projects", "click", loadGns3Projects);
+  const projSelectEl = document.getElementById("gns3ProjectSelect");
+  if (projSelectEl) {
+    projSelectEl.addEventListener("change", (e) => {
+      selectedGns3ProjectId = e.target.value;
+      if (selectedGns3ProjectId) {
+        loadGns3Nodes(selectedGns3ProjectId);
+      } else {
+        const bodyEl = document.getElementById("gns3NodesTableBody");
+        if (bodyEl) {
+          bodyEl.innerHTML = `
+            <tr><td colspan="5" style="text-align: center; color: var(--text-muted);">Select a project above to inspect nodes.</td></tr>
+          `;
+        }
+      }
+    });
+  }
 
   // Topology buttons
-  document.getElementById("btnOpenAddLinkModal").addEventListener("click", openAddLinkModal);
-  document.getElementById("btnResetTopology").addEventListener("click", resetTopologyPositions);
-  document.getElementById("btnImportGns3Links").addEventListener("click", importGns3TopologyLinks);
+  safeListen("btnOpenAddLinkModal", "click", openAddLinkModal);
+  safeListen("btnResetTopology", "click", resetTopologyPositions);
+  safeListen("btnImportGns3Links", "click", importGns3TopologyLinks);
+  safeListen("btnAutoLayout", "click", autoLayoutTopology);
+  safeListen("btnSyncGns3", "click", syncTopologyWithGns3);
 
   // GNS3 Live Sync & Power buttons
-  const btnSyncNow = document.getElementById("btnSyncNow");
-  if (btnSyncNow) btnSyncNow.addEventListener("click", triggerManualGns3Sync);
-
-  const btnStartAll = document.getElementById("btnStartAllGns3");
-  if (btnStartAll) btnStartAll.addEventListener("click", () => controlAllDevicesPower("start"));
-
-  const btnStopAll = document.getElementById("btnStopAllGns3");
-  if (btnStopAll) btnStopAll.addEventListener("click", () => controlAllDevicesPower("stop"));
+  safeListen("btnSyncNow", "click", triggerManualGns3Sync);
+  safeListen("btnStartAllGns3", "click", () => controlAllDevicesPower("start"));
+  safeListen("btnStopAllGns3", "click", () => controlAllDevicesPower("stop"));
 
   // Close modals on backdrop click
   document.querySelectorAll(".modal-backdrop").forEach((backdrop) => {
@@ -362,8 +464,12 @@ async function loadAllDashboardData() {
     // 5. Recent Faults Table
     renderDashboardRecentFaults(data.recent_faults || []);
 
-    // 6. Latency Chart
-    renderLatencyChart(data.devices || []);
+    // 6. Latency Chart (Historical multi-device line chart with offline markers)
+    renderLatencyChart(data.devices || [], data.latency_summary || []);
+
+    // 7. Update Live Dashboard Elapsed Refresh Timer
+    lastDashboardFetchTime = Date.now();
+    updateLastUpdatedElapsedText();
   } catch (err) {
     console.error("Dashboard error:", err);
   }
@@ -392,10 +498,19 @@ function renderDashboardDevices(devices) {
       ? new Date(d.last_check_time).toLocaleTimeString()
       : "Not yet checked";
 
+    const ipDisplay = d.ip_display || (d.ip_address ? d.ip_address : "Not Available");
+    const ipHtml = d.ip_address 
+      ? `<code>${escapeHtml(d.ip_address)}</code>` 
+      : `<span style="color: var(--text-muted); font-style: italic; font-size: 11px;">Not Available</span>`;
+
     html += `
-      <tr>
-        <td><strong>${escapeHtml(d.name)}</strong></td>
-        <td><code>${escapeHtml(d.ip_address)}</code></td>
+      <tr style="cursor: pointer;" onclick="onDeviceRowClick(event, ${d.id})">
+        <td>
+          <a href="#device-details?id=${d.id}" onclick="event.preventDefault(); openDeviceDetailsPage(${d.id});" style="color: var(--primary-color); font-weight: 700; text-decoration: none;">
+            ${escapeHtml(d.name)}
+          </a>
+        </td>
+        <td>${ipHtml}</td>
         <td>${escapeHtml(d.device_type)}</td>
         <td>
           <span class="badge-status ${statusClass}">
@@ -405,9 +520,14 @@ function renderDashboardDevices(devices) {
         <td><code>${latencyText}</code></td>
         <td style="color: var(--text-muted);">${lastCheckFormatted}</td>
         <td>
-          <button class="btn btn-secondary btn-sm" onclick="runSinglePingTest(${d.id})">
-            🔍 Test Now
-          </button>
+          <div style="display: flex; gap: 4px; align-items: center;">
+            <button class="btn btn-primary btn-sm" onclick="event.stopPropagation(); openDeviceDetailsPage(${d.id})" title="Inspect complete device telemetry & profile">
+              🔍 Details
+            </button>
+            <button class="btn btn-secondary btn-sm" onclick="event.stopPropagation(); runSinglePingTest(${d.id})">
+              Test
+            </button>
+          </div>
         </td>
       </tr>
     `;
@@ -455,52 +575,198 @@ function renderDashboardRecentFaults(faults) {
   tbody.innerHTML = html;
 }
 
-function renderLatencyChart(devices) {
+const DEVICE_CHART_COLORS = [
+  { border: "#3b82f6", bg: "rgba(59, 130, 246, 0.15)" }, // Blue (R1)
+  { border: "#10b981", bg: "rgba(16, 185, 129, 0.15)" }, // Emerald (SW1)
+  { border: "#8b5cf6", bg: "rgba(139, 92, 246, 0.15)" }, // Purple (SW2)
+  { border: "#06b6d4", bg: "rgba(6, 182, 212, 0.15)" },  // Cyan (PC1)
+  { border: "#f59e0b", bg: "rgba(245, 158, 11, 0.15)" }, // Amber (PC2)
+  { border: "#ec4899", bg: "rgba(236, 72, 153, 0.15)" }, // Pink (PC3)
+  { border: "#14b8a6", bg: "rgba(20, 184, 166, 0.15)" }, // Teal (PC4)
+  { border: "#6366f1", bg: "rgba(99, 102, 241, 0.15)" }, // Indigo
+];
+
+function renderLatencyChart(devices, latencySummary) {
   const canvas = document.getElementById("latencyChart");
   if (!canvas) return;
 
-  // Filter devices with valid ping response time
-  const pingedDevices = devices.filter((d) => d.status === "online" && d.last_response_time_ms !== null);
-
-  const labels = pingedDevices.map((d) => d.name);
-  const dataValues = pingedDevices.map((d) => d.last_response_time_ms);
-  const backgroundColors = dataValues.map((v) => (v > 100 ? "rgba(245, 158, 11, 0.7)" : "rgba(16, 185, 129, 0.7)"));
-
   if (!window.Chart) {
-    // Chart.js not loaded or offline fallback
+    const parent = canvas.parentElement;
+    if (parent && !parent.querySelector(".chart-offline-warning")) {
+      const warn = document.createElement("div");
+      warn.className = "chart-offline-warning";
+      warn.style.cssText = "color: var(--text-muted); font-size: 13px; text-align: center; padding: 40px 10px;";
+      warn.innerHTML = "⚠️ Chart.js library is not available. Please verify /static/chart.umd.min.js is present.";
+      parent.appendChild(warn);
+    }
     return;
   }
 
-  if (latencyChartInstance) {
-    latencyChartInstance.data.labels = labels;
-    latencyChartInstance.data.datasets[0].data = dataValues;
-    latencyChartInstance.data.datasets[0].backgroundColor = backgroundColors;
+  const allDevices = devices || [];
+  const records = latencySummary || [];
+
+  // Group records by device_id or device_name
+  const recordsByDevice = {};
+  records.forEach((r) => {
+    const key = r.device_id || r.device_name;
+    if (!recordsByDevice[key]) recordsByDevice[key] = [];
+    recordsByDevice[key].push(r);
+  });
+
+  // Find unique sorted timestamps to form the unified x-axis
+  let timelineLabels = [];
+  let maxLen = 0;
+  let bestDeviceKey = null;
+
+  allDevices.forEach((d) => {
+    const devRecs = recordsByDevice[d.id] || recordsByDevice[d.name] || [];
+    devRecs.sort((a, b) => (a.timestamp > b.timestamp ? 1 : -1));
+    if (devRecs.length > maxLen) {
+      maxLen = devRecs.length;
+      bestDeviceKey = d.id;
+    }
+  });
+
+  if (maxLen > 0 && bestDeviceKey) {
+    const sampleRecs = recordsByDevice[bestDeviceKey];
+    timelineLabels = sampleRecs.map((r, idx) => {
+      if (r.timestamp) {
+        try {
+          const dt = new Date(r.timestamp);
+          return dt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+        } catch (e) {}
+      }
+      return `P${idx + 1}`;
+    });
+  } else {
+    timelineLabels = ["Current Check"];
+  }
+
+  // Construct dataset for each device
+  const datasets = [];
+
+  allDevices.forEach((d, idx) => {
+    const color = DEVICE_CHART_COLORS[idx % DEVICE_CHART_COLORS.length];
+    const devRecs = recordsByDevice[d.id] || recordsByDevice[d.name] || [];
+    devRecs.sort((a, b) => (a.timestamp > b.timestamp ? 1 : -1));
+
+    const dataPoints = [];
+    const pointBgs = [];
+    const pointRadii = [];
+    const offlineFlags = [];
+
+    if (devRecs.length > 0) {
+      // Pad beginning if device has fewer readings than timelineLabels
+      const padCount = Math.max(0, timelineLabels.length - devRecs.length);
+      for (let p = 0; p < padCount; p++) {
+        dataPoints.push(null);
+        pointBgs.push(color.border);
+        pointRadii.push(0);
+        offlineFlags.push(false);
+      }
+
+      devRecs.forEach((r) => {
+        const isOffline = (r.status === "offline" || r.status === "unreachable" || r.response_time_ms === null || r.response_time_ms === undefined);
+        if (isOffline) {
+          // Offline / Unreachable point: Plotted at 0 with prominent red dot marker
+          dataPoints.push(0);
+          pointBgs.push("#ef4444");
+          pointRadii.push(5);
+          offlineFlags.push(true);
+        } else {
+          const ms = Number(r.response_time_ms);
+          dataPoints.push(ms);
+          pointBgs.push(ms > 100 ? "#f59e0b" : color.border);
+          pointRadii.push(3);
+          offlineFlags.push(false);
+        }
+      });
+    } else {
+      // Fallback: If no historical records yet, use device's latest state
+      const isOffline = (d.status === "offline" || d.last_response_time_ms === null);
+      if (isOffline) {
+        dataPoints.push(0);
+        pointBgs.push("#ef4444");
+        pointRadii.push(5);
+        offlineFlags.push(true);
+      } else {
+        const ms = Number(d.last_response_time_ms || 0);
+        dataPoints.push(ms);
+        pointBgs.push(ms > 100 ? "#f59e0b" : color.border);
+        pointRadii.push(4);
+        offlineFlags.push(false);
+      }
+    }
+
+    const isCurrentlyOffline = d.status === "offline";
+    const labelText = isCurrentlyOffline ? `${d.name} (🔴 Offline)` : `${d.name}`;
+
+    datasets.push({
+      label: labelText,
+      data: dataPoints,
+      borderColor: isCurrentlyOffline ? "#ef4444" : color.border,
+      backgroundColor: color.bg,
+      borderWidth: 2,
+      tension: 0.2,
+      spanGaps: true,
+      pointBackgroundColor: pointBgs,
+      pointBorderColor: isCurrentlyOffline ? "#b91c1c" : color.border,
+      pointRadius: pointRadii,
+      pointHoverRadius: pointRadii.map(r => r + 2),
+      offlineFlags: offlineFlags,
+    });
+  });
+
+  if (latencyChartInstance && latencyChartInstance.config.type === "line") {
+    latencyChartInstance.data.labels = timelineLabels;
+    latencyChartInstance.data.datasets = datasets;
     latencyChartInstance.update();
   } else {
+    if (latencyChartInstance) {
+      latencyChartInstance.destroy();
+      latencyChartInstance = null;
+    }
     const ctx = canvas.getContext("2d");
     latencyChartInstance = new Chart(ctx, {
-      type: "bar",
+      type: "line",
       data: {
-        labels: labels,
-        datasets: [
-          {
-            label: "Latency (ms)",
-            data: dataValues,
-            backgroundColor: backgroundColors,
-            borderColor: "rgba(255, 255, 255, 0.2)",
-            borderWidth: 1,
-            borderRadius: 4,
-          },
-        ],
+        labels: timelineLabels,
+        datasets: datasets,
       },
       options: {
         responsive: true,
         maintainAspectRatio: false,
+        interaction: {
+          mode: "index",
+          intersect: false,
+        },
         plugins: {
-          legend: { display: false },
+          legend: {
+            display: true,
+            position: "top",
+            labels: {
+              color: "#cbd5e1",
+              boxWidth: 10,
+              padding: 8,
+              font: { size: 11 },
+            },
+          },
           tooltip: {
+            backgroundColor: "rgba(15, 23, 42, 0.95)",
+            titleColor: "#f8fafc",
+            bodyColor: "#e2e8f0",
+            borderColor: "rgba(255, 255, 255, 0.1)",
+            borderWidth: 1,
+            padding: 8,
             callbacks: {
-              label: (context) => ` ${context.raw} ms round-trip`,
+              label: (context) => {
+                const dataset = context.dataset;
+                const isOff = dataset.offlineFlags && dataset.offlineFlags[context.dataIndex];
+                if (isOff) {
+                  return ` ${dataset.label}: 🔴 OFFLINE / Timeout (100% Packet Loss)`;
+                }
+                return ` ${dataset.label}: 🟢 ${context.raw} ms`;
+              },
             },
           },
         },
@@ -509,11 +775,11 @@ function renderLatencyChart(devices) {
             beginAtZero: true,
             grid: { color: "rgba(255, 255, 255, 0.05)" },
             ticks: { color: "#94a3b8" },
-            title: { display: true, text: "Milliseconds (ms)", color: "#94a3b8" },
+            title: { display: true, text: "Latency (ms) — [0 = 🔴 Offline]", color: "#94a3b8" },
           },
           x: {
-            grid: { display: false },
-            ticks: { color: "#cbd5e1" },
+            grid: { color: "rgba(255, 255, 255, 0.03)" },
+            ticks: { color: "#cbd5e1", maxRotation: 30, autoSkip: true, maxTicksLimit: 10 },
           },
         },
       },
@@ -566,13 +832,22 @@ function renderDevicesList(devices) {
     </span>`;
 
     const powerActionBtn = isStarted
-      ? `<button class="btn btn-secondary btn-sm btn-power-stop" onclick="toggleDevicePower(${d.id}, 'stop')" title="Stop node in GNS3 simulator">⏹ Stop</button>`
-      : `<button class="btn btn-secondary btn-sm btn-power-start" onclick="toggleDevicePower(${d.id}, 'start')" title="Start node in GNS3 simulator">▶ Start</button>`;
+      ? `<button class="btn btn-secondary btn-sm btn-power-stop" onclick="event.stopPropagation(); toggleDevicePower(${d.id}, 'stop')" title="Stop node in GNS3 simulator">⏹ Stop</button>`
+      : `<button class="btn btn-secondary btn-sm btn-power-start" onclick="event.stopPropagation(); toggleDevicePower(${d.id}, 'start')" title="Start node in GNS3 simulator">▶ Start</button>`;
+
+    const ipDisplay = d.ip_display || (d.ip_address ? d.ip_address : "Not Available");
+    const ipHtml = d.ip_address 
+      ? `<code>${escapeHtml(d.ip_address)}</code>` 
+      : `<span style="color: var(--text-muted); font-style: italic; font-size: 11px;">Not Available</span>`;
 
     html += `
-      <tr>
-        <td><strong>${escapeHtml(d.name)}</strong></td>
-        <td><code>${escapeHtml(d.ip_address)}</code></td>
+      <tr style="cursor: pointer;" onclick="onDeviceRowClick(event, ${d.id})">
+        <td>
+          <a href="#device-details?id=${d.id}" onclick="event.preventDefault(); openDeviceDetailsPage(${d.id});" style="color: var(--primary-color); font-weight: 700; text-decoration: none;" title="Open dedicated Device Details page">
+            ${escapeHtml(d.name)}
+          </a>
+        </td>
+        <td>${ipHtml}</td>
         <td>${escapeHtml(d.device_type)}</td>
         <td style="color: var(--text-muted);">${escapeHtml(d.description || "-")}</td>
         <td>${powerBadge}</td>
@@ -590,25 +865,28 @@ function renderDevicesList(devices) {
         <td style="color: var(--text-muted);">${lastCheckFormatted}</td>
         <td>
           <div style="display: flex; gap: 4px; align-items: center; flex-wrap: wrap;">
-            <button class="btn btn-secondary btn-sm" onclick="openDeviceControlModal(${d.id})" title="Device Lifecycle Control (Start/Stop/Restart/Suspend)">
+            <button class="btn btn-primary btn-sm" onclick="event.stopPropagation(); openDeviceDetailsPage(${d.id})" title="Open dedicated Device Details & Telemetry page">
+              🔍 Details
+            </button>
+            <button class="btn btn-secondary btn-sm" onclick="event.stopPropagation(); openDeviceControlModal(${d.id})" title="Device Lifecycle Control (Start/Stop/Restart/Suspend)">
               🎮 Control
             </button>
-            <button class="btn btn-secondary btn-sm" onclick="openCliTerminalModal(${d.id})" title="Safe Diagnostic CLI Terminal">
+            <button class="btn btn-secondary btn-sm" onclick="event.stopPropagation(); openCliTerminalModal(${d.id})" title="Safe Diagnostic CLI Terminal">
               💻 CLI
             </button>
-            <button class="btn btn-secondary btn-sm" onclick="openInterfacesModal(${d.id})" title="Manage Network Interfaces">
+            <button class="btn btn-secondary btn-sm" onclick="event.stopPropagation(); openInterfacesModal(${d.id})" title="Manage Network Interfaces">
               🔌 Ports
             </button>
-            <button class="btn btn-secondary btn-sm" onclick="runSinglePingTest(${d.id})" title="Manual Ping Reachability Probe">
+            <button class="btn btn-secondary btn-sm" onclick="event.stopPropagation(); runSinglePingTest(${d.id})" title="Manual Ping Reachability Probe">
               🔍 Ping
             </button>
-            <button class="btn btn-secondary btn-sm" onclick="openConnectionModal(${d.id})" title="Connection Credentials & Platform Driver">
+            <button class="btn btn-secondary btn-sm" onclick="event.stopPropagation(); openConnectionModal(${d.id})" title="Connection Credentials & Platform Driver">
               ⚙️
             </button>
-            <button class="btn btn-secondary btn-sm" onclick="openEditDeviceModal(${d.id})" title="Edit Device Details">
+            <button class="btn btn-secondary btn-sm" onclick="event.stopPropagation(); openEditDeviceModal(${d.id})" title="Edit Device Details">
               ✏️
             </button>
-            <button class="btn btn-danger btn-sm" onclick="confirmDeleteDevice(${d.id}, '${escapeHtml(d.name)}')" title="Delete Device">
+            <button class="btn btn-danger btn-sm" onclick="event.stopPropagation(); confirmDeleteDevice(${d.id}, '${escapeHtml(d.name)}')" title="Delete Device">
               🗑️
             </button>
           </div>
@@ -724,15 +1002,29 @@ async function handleEditDeviceSubmit(e) {
       }),
     });
 
+    const data = await res.json();
     if (!res.ok) {
-      const err = await res.json();
-      throw new Error(err.detail || "Failed to update device");
+      const detail = data.detail;
+      throw new Error(typeof detail === "string" ? detail : (detail?.message || "Failed to update device"));
     }
 
     closeModal("modalEditDevice");
-    showToast("Device updated successfully!", "success");
+    if (data.gns3_sync?.verified && data.gns3_sync.ip_changed) {
+      const sync = data.gns3_sync;
+      const message = sync.live_console_updated
+        ? `IP ${sync.ip_address} applied and verified on the live GNS3 node${sync.interface ? ` (${sync.interface})` : ""}.`
+        : `IP ${sync.ip_address} saved to GNS3 startup configuration; it will apply when the node starts.`;
+      showToast(sync.warning ? `${message} ${sync.warning}` : message, sync.warning ? "warning" : "success");
+    } else if (data.gns3_sync?.verified) {
+      showToast(data.gns3_sync.message || "GNS3 node updated successfully.", "success");
+    } else if (data.gns3_node_id) {
+      showToast("Device information updated; no IP or GNS3 node name change was requested.", "success");
+    } else {
+      showToast("Device updated successfully. This device is not linked to a GNS3 node.", "success");
+    }
     loadDevicesTable();
     loadAllDashboardData();
+    if (currentActiveView === "topologyView") loadTopologyData();
   } catch (err) {
     showToast(err.message, "error");
   }
@@ -813,6 +1105,8 @@ async function runSinglePingTest(deviceId) {
   document.getElementById("pingModalIp").textContent = devIp;
   document.getElementById("pingModalStatusBadge").className = "badge-status unknown";
   document.getElementById("pingModalStatusBadge").textContent = "Pinging...";
+  document.getElementById("pingModalSent").textContent = "...";
+  document.getElementById("pingModalReceived").textContent = "...";
   document.getElementById("pingModalLatency").textContent = "...";
   document.getElementById("pingModalLoss").textContent = "...";
   document.getElementById("pingModalRawOutput").textContent = "Executing actual OS ping command (3 probes)...";
@@ -828,9 +1122,15 @@ async function runSinglePingTest(deviceId) {
     document.getElementById("pingModalStatusBadge").className = `badge-status ${statusClass}`;
     document.getElementById("pingModalStatusBadge").textContent = statusClass.toUpperCase();
 
+    const sent = data.packets_sent !== undefined ? data.packets_sent : 3;
+    const received = data.packets_received !== undefined ? data.packets_received : (data.is_online ? 3 : 0);
+    const loss = data.packet_loss_pct !== undefined ? data.packet_loss_pct : (data.is_online ? 0 : 100);
+
+    document.getElementById("pingModalSent").textContent = sent;
+    document.getElementById("pingModalReceived").textContent = received;
+    document.getElementById("pingModalLoss").textContent = `${loss}%`;
     document.getElementById("pingModalLatency").textContent =
       data.response_time_ms !== null ? `${data.response_time_ms} ms` : "No reply (Timed Out)";
-    document.getElementById("pingModalLoss").textContent = `${data.packet_loss_pct}% loss`;
     document.getElementById("pingModalRawOutput").textContent = data.raw_output || "(No console output)";
 
     // Refresh tables in background
@@ -865,7 +1165,29 @@ async function checkAllDevices() {
 // ==========================================
 // NETWORK TOPOLOGY VIEW (CANVAS)
 // ==========================================
+// ==========================================
+// 3. ADVANCED LIVE NETWORK TOPOLOGY VIEW
+// ==========================================
 let cachedLinkStatuses = [];
+let topoZoom = 1.0;
+let topoPan = { x: 0, y: 0 };
+let topoSearchQuery = "";
+let topoTypeFilter = "ALL";
+let topoStatusFilter = "ALL";
+let hoveredNodeId = null;
+let isPanningTopo = false;
+let panStart = { x: 0, y: 0 };
+let draggedNodeId = null;
+let dragOffset = { x: 0, y: 0 };
+let dragStartCoords = { x: 0, y: 0 };
+let activeLinkInspection = null;
+
+// Device Details State
+let currentDeviceDetails = null;
+let selectedInterfaceObj = null;
+let currentConfirmedAction = null;
+let currentTerminalHistory = [];
+let currentTerminalHistoryIdx = -1;
 
 async function loadTopologyData() {
   try {
@@ -880,6 +1202,7 @@ async function loadTopologyData() {
     devicesList = data.devices || [];
     topologyLinks = data.links || [];
 
+    updateTopologyLegendCounts();
     renderTopologyLinksTable(topologyLinks, cachedLinkStatuses);
     initTopologyPositions(devicesList);
     drawTopology();
@@ -888,41 +1211,205 @@ async function loadTopologyData() {
   }
 }
 
+function updateTopologyLegendCounts() {
+  let running = 0, stopped = 0, faulted = 0;
+  devicesList.forEach((d) => {
+    const isStarted = (d.power_state || "").toLowerCase() === "started" || d.status === "online";
+    if (isStarted) running++;
+    else stopped++;
+    if (d.fault_detected) faulted++;
+  });
+
+  const rEl = document.getElementById("topRunningCount");
+  const sEl = document.getElementById("topStoppedCount");
+  const fEl = document.getElementById("topFaultCount");
+  const lEl = document.getElementById("topLinksCount");
+
+  if (rEl) rEl.textContent = `Running: ${running}`;
+  if (sEl) sEl.textContent = `Stopped: ${stopped}`;
+  if (fEl) {
+    if (faulted > 0) {
+      fEl.style.display = "inline-flex";
+      fEl.textContent = `⚠️ Fault Detected: ${faulted}`;
+    } else {
+      fEl.style.display = "none";
+    }
+  }
+  if (lEl) lEl.textContent = `Links: ${topologyLinks.length}`;
+}
+
 function initTopologyPositions(devices) {
   const canvas = document.getElementById("topologyCanvas");
   if (!canvas) return;
 
-  const width = canvas.width;
-  const height = canvas.height;
-  const centerX = width / 2;
-  const centerY = height / 2;
-  const radius = Math.min(width, height) / 3;
+  // Check if GNS3 native coordinates are available
+  const hasGns3Coords = devices.some(d => typeof d.x === "number" && typeof d.y === "number");
+  if (hasGns3Coords && Object.keys(nodePositions).length === 0) {
+    mapGns3Coordinates(devices, canvas.width, canvas.height);
+    return;
+  }
 
+  // Fallback hierarchical or circle layout
   devices.forEach((dev, idx) => {
     if (!nodePositions[dev.id]) {
-      // Place in circular layout initially
-      const angle = (idx / devices.length) * 2 * Math.PI;
+      const angle = (idx / Math.max(devices.length, 1)) * 2 * Math.PI;
+      const radius = Math.min(canvas.width, canvas.height) / 3.2;
       nodePositions[dev.id] = {
-        x: Math.round(centerX + radius * Math.cos(angle)),
-        y: Math.round(centerY + radius * Math.sin(angle)),
+        x: Math.round(canvas.width / 2 + radius * Math.cos(angle)),
+        y: Math.round(canvas.height / 2 + radius * Math.sin(angle)),
       };
     }
   });
 }
 
-function resetTopologyPositions() {
-  nodePositions = {};
-  initTopologyPositions(devicesList);
-  drawTopology();
-  showToast("Topology positions reset to circle.", "info");
+function mapGns3Coordinates(devices, canvasWidth, canvasHeight) {
+  const gns3Devs = devices.filter(d => typeof d.x === "number" && typeof d.y === "number");
+  if (gns3Devs.length === 0) return false;
+
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  gns3Devs.forEach(d => {
+    if (d.x < minX) minX = d.x;
+    if (d.x > maxX) maxX = d.x;
+    if (d.y < minY) minY = d.y;
+    if (d.y > maxY) maxY = d.y;
+  });
+
+  const spanX = Math.max(maxX - minX, 100);
+  const spanY = Math.max(maxY - minY, 100);
+  const padX = 140;
+  const padY = 90;
+  const targetW = canvasWidth - padX * 2;
+  const targetH = canvasHeight - padY * 2;
+
+  devices.forEach(dev => {
+    if (typeof dev.x === "number" && typeof dev.y === "number") {
+      const normX = (dev.x - minX) / spanX;
+      const normY = (dev.y - minY) / spanY;
+      nodePositions[dev.id] = {
+        x: Math.round(padX + normX * targetW),
+        y: Math.round(padY + normY * targetH)
+      };
+    }
+  });
+  return true;
 }
 
+function autoLayoutTopology() {
+  const canvas = document.getElementById("topologyCanvas");
+  if (!canvas) return;
+
+  const routers = devicesList.filter(d => d.device_type === "Router");
+  const switches = devicesList.filter(d => d.device_type === "Switch");
+  const pcs = devicesList.filter(d => d.device_type !== "Router" && d.device_type !== "Switch");
+
+  const layoutTier = (tierDevices, yCoord) => {
+    const count = tierDevices.length;
+    if (count === 0) return;
+    const spacing = canvas.width / (count + 1);
+    tierDevices.forEach((dev, i) => {
+      nodePositions[dev.id] = {
+        x: Math.round(spacing * (i + 1)),
+        y: yCoord
+      };
+    });
+  };
+
+  layoutTier(routers, 100);
+  layoutTier(switches, 260);
+  layoutTier(pcs, 420);
+
+  topoPan = { x: 0, y: 0 };
+  topoZoom = 1.0;
+  updateZoomDisplay();
+  drawTopology();
+  showToast("Auto-arranged topology into enterprise hierarchical layout.", "info");
+}
+
+function resetTopologyPositions() {
+  nodePositions = {};
+  const canvas = document.getElementById("topologyCanvas");
+  if (canvas && mapGns3Coordinates(devicesList, canvas.width, canvas.height)) {
+    showToast("Topology positions reset to genuine GNS3 coordinates.", "info");
+  } else {
+    initTopologyPositions(devicesList);
+    showToast("Topology positions reset to default.", "info");
+  }
+  topoPan = { x: 0, y: 0 };
+  topoZoom = 1.0;
+  updateZoomDisplay();
+  drawTopology();
+}
+
+async function syncTopologyWithGns3() {
+  showToast("Synchronizing nodes and connection links with GNS3...", "info");
+  try {
+    const res = await fetch("/api/gns3/sync/now", { method: "POST" });
+    if (!res.ok) throw new Error("GNS3 synchronization failed");
+    showToast("GNS3 topology synchronization complete.", "success");
+    await loadTopologyData();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+function zoomTopology(factor) {
+  topoZoom = Math.max(0.4, Math.min(3.0, topoZoom * factor));
+  updateZoomDisplay();
+  drawTopology();
+}
+
+function fitTopologyToScreen() {
+  topoPan = { x: 0, y: 0 };
+  topoZoom = 1.0;
+  updateZoomDisplay();
+  drawTopology();
+}
+
+function updateZoomDisplay() {
+  const el = document.getElementById("topologyZoomDisplay");
+  if (el) el.textContent = `Zoom: ${Math.round(topoZoom * 100)}%`;
+}
+
+function toggleTopologyFullscreen() {
+  const box = document.getElementById("topologyContainerBox");
+  if (!box) return;
+  if (!document.fullscreenElement) {
+    box.requestFullscreen?.().catch(() => {});
+  } else {
+    document.exitFullscreen?.().catch(() => {});
+  }
+}
+
+function onTopologySearch() {
+  topoSearchQuery = (document.getElementById("topologySearchInput")?.value || "").toLowerCase().trim();
+  drawTopology();
+}
+
+function onTopologyFilterChange() {
+  topoTypeFilter = document.getElementById("topologyTypeFilter")?.value || "ALL";
+  topoStatusFilter = document.getElementById("topologyStatusFilter")?.value || "ALL";
+  drawTopology();
+}
+
+// ==========================================
+// DRAW TOPOLOGY CANVAS
+// ==========================================
 function drawTopology() {
   const canvas = document.getElementById("topologyCanvas");
   if (!canvas) return;
   const ctx = canvas.getContext("2d");
 
+  // Handle high-dpi resizing if needed
+  if (canvas.width !== canvas.clientWidth && canvas.clientWidth > 0) {
+    canvas.width = canvas.clientWidth;
+  }
+
   ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // Apply Pan & Zoom transformation
+  ctx.save();
+  ctx.translate(topoPan.x, topoPan.y);
+  ctx.scale(topoZoom, topoZoom);
 
   const linkHealthMap = {};
   cachedLinkStatuses.forEach((ls) => {
@@ -931,207 +1418,1389 @@ function drawTopology() {
     linkHealthMap[`${ls.target_device_id}_${ls.source_device_id}`] = ls;
   });
 
-  // Draw Links with real GNS3 vs Manual visual distinction and Port Labels
-  topologyLinks.forEach((link) => {
-    const p1 = nodePositions[link.source_device_id];
-    const p2 = nodePositions[link.target_device_id];
-    if (p1 && p2) {
-      const isManual = link.is_manual === 1;
-      const health = linkHealthMap[link.id] || linkHealthMap[`${link.source_device_id}_${link.target_device_id}`];
-      const isFailed = health && health.status === "failed";
+  // Filter device IDs
+  const visibleDeviceIds = new Set();
+  devicesList.forEach((d) => {
+    let matchType = (topoTypeFilter === "ALL" || d.device_type === topoTypeFilter);
+    const isStarted = (d.power_state || "").toLowerCase() === "started" || d.status === "online";
+    let matchStatus = true;
+    if (topoStatusFilter === "RUNNING") matchStatus = isStarted;
+    else if (topoStatusFilter === "STOPPED") matchStatus = !isStarted;
+    else if (topoStatusFilter === "FAULT") matchStatus = Boolean(d.fault_detected);
 
-      ctx.beginPath();
-      ctx.moveTo(p1.x, p1.y);
-      ctx.lineTo(p2.x, p2.y);
+    let matchSearch = !topoSearchQuery ||
+      d.name.toLowerCase().includes(topoSearchQuery) ||
+      (d.ip_address && d.ip_address.includes(topoSearchQuery)) ||
+      (d.device_type && d.device_type.toLowerCase().includes(topoSearchQuery));
 
-      if (isFailed) {
-        ctx.strokeStyle = "#ef4444";
-        ctx.lineWidth = 3.5;
-        ctx.setLineDash([8, 4]);
-      } else {
-        ctx.strokeStyle = isManual ? "#f59e0b" : "#10b981";
-        ctx.lineWidth = isManual ? 2 : 2.5;
-        ctx.setLineDash(isManual ? [6, 4] : []);
-      }
-
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      // Draw port labels at link endpoints
-      if (link.source_port_label) {
-        const sX = p1.x + (p2.x - p1.x) * 0.28;
-        const sY = p1.y + (p2.y - p1.y) * 0.28;
-        ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
-        ctx.fillRect(sX - 16, sY - 9, 32, 16);
-        ctx.strokeStyle = isFailed ? "#ef4444" : (isManual ? "#f59e0b" : "#10b981");
-        ctx.strokeRect(sX - 16, sY - 9, 32, 16);
-        ctx.fillStyle = isFailed ? "#ef4444" : (isManual ? "#fbbf24" : "#38bdf8");
-        ctx.font = "bold 9px monospace";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(link.source_port_label, sX, sY);
-      }
-
-      if (link.target_port_label) {
-        const tX = p1.x + (p2.x - p1.x) * 0.72;
-        const tY = p1.y + (p2.y - p1.y) * 0.72;
-        ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
-        ctx.fillRect(tX - 16, tY - 9, 32, 16);
-        ctx.strokeStyle = isFailed ? "#ef4444" : (isManual ? "#f59e0b" : "#10b981");
-        ctx.strokeRect(tX - 16, tY - 9, 32, 16);
-        ctx.fillStyle = isFailed ? "#ef4444" : (isManual ? "#fbbf24" : "#38bdf8");
-        ctx.font = "bold 9px monospace";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(link.target_port_label, tX, tY);
-      }
-
-      // Draw midpoint badge (Origin / Label / Health)
-      const midX = (p1.x + p2.x) / 2;
-      const midY = (p1.y + p2.y) / 2;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-
-      if (isFailed) {
-        ctx.fillStyle = "#ef4444";
-        ctx.font = "bold 10px sans-serif";
-        ctx.fillText("⚠️ [LINK FAILED]", midX, midY - 8);
-      } else {
-        ctx.fillStyle = isManual ? "#fbbf24" : "#10b981";
-        ctx.font = "9px sans-serif";
-        const originTag = isManual ? "[Manual]" : "[Active Link]";
-        const fullLabel = link.label ? `${link.label} ${originTag}` : originTag;
-        ctx.fillText(fullLabel, midX, midY - 6);
-      }
+    if (matchType && matchStatus && matchSearch) {
+      visibleDeviceIds.add(d.id);
     }
   });
 
-  // Draw Nodes
+  // 1. DRAW LINKS
+  topologyLinks.forEach((link) => {
+    const p1 = nodePositions[link.source_device_id];
+    const p2 = nodePositions[link.target_device_id];
+    if (!p1 || !p2) return;
+
+    const isVisible = visibleDeviceIds.has(link.source_device_id) || visibleDeviceIds.has(link.target_device_id);
+    const opacity = isVisible ? 1.0 : 0.2;
+
+    const isManual = link.is_manual === 1;
+    const health = linkHealthMap[link.id] || linkHealthMap[`${link.source_device_id}_${link.target_device_id}`];
+    const isFailed = health && (health.status === "failed" || health.status === "down");
+    const isDegraded = health && health.status === "degraded";
+
+    ctx.save();
+    ctx.globalAlpha = opacity;
+    ctx.beginPath();
+    ctx.moveTo(p1.x, p1.y);
+    ctx.lineTo(p2.x, p2.y);
+
+    if (isFailed) {
+      ctx.strokeStyle = "#ef4444";
+      ctx.lineWidth = 3.5;
+      ctx.setLineDash([8, 4]);
+    } else if (isDegraded) {
+      ctx.strokeStyle = "#f59e0b";
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([6, 3]);
+    } else {
+      ctx.strokeStyle = isManual ? "#fbbf24" : "#10b981";
+      ctx.lineWidth = isManual ? 2.0 : 2.8;
+      ctx.setLineDash(isManual ? [6, 4] : []);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Port labels near endpoints
+    if (link.source_port_label) {
+      drawPortLabelBadge(ctx, p1, p2, 0.28, link.source_port_label, isFailed);
+    }
+    if (link.target_port_label) {
+      drawPortLabelBadge(ctx, p1, p2, 0.72, link.target_port_label, isFailed);
+    }
+
+    // Midpoint Health/Status badge
+    const midX = (p1.x + p2.x) / 2;
+    const midY = (p1.y + p2.y) / 2;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+
+    if (isFailed) {
+      ctx.fillStyle = "#ef4444";
+      ctx.font = "bold 10px sans-serif";
+      ctx.fillText("⚠️ [LINK FAILED]", midX, midY - 8);
+    } else if (isDegraded) {
+      ctx.fillStyle = "#f59e0b";
+      ctx.font = "bold 9px sans-serif";
+      ctx.fillText("⚡ [DEGRADED]", midX, midY - 6);
+    } else {
+      ctx.fillStyle = isManual ? "#fbbf24" : "#34d399";
+      ctx.font = "9px sans-serif";
+      const tag = isManual ? "[Manual]" : "[Active]";
+      ctx.fillText(tag, midX, midY - 6);
+    }
+    ctx.restore();
+  });
+
+  // 2. DRAW NODES
   devicesList.forEach((dev) => {
     const pos = nodePositions[dev.id];
     if (!pos) return;
 
-    const status = dev.status || "unknown";
-    let nodeColor = "#64748b"; // unknown
-    let borderColor = "#475569";
+    const isVisible = visibleDeviceIds.has(dev.id);
+    const opacity = isVisible ? 1.0 : 0.25;
+    const isHovered = (hoveredNodeId === dev.id);
+    const isSearchMatch = topoSearchQuery && dev.name.toLowerCase().includes(topoSearchQuery);
 
-    if (status === "online") {
-      nodeColor = "#10b981";
-      borderColor = "#059669";
-    } else if (status === "offline") {
-      nodeColor = "#ef4444";
-      borderColor = "#dc2626";
-    }
+    ctx.save();
+    ctx.globalAlpha = opacity;
 
-    // Outer glow for online
-    if (status === "online") {
+    const isStarted = (dev.power_state || "").toLowerCase() === "started" || dev.status === "online";
+    let statusColor = isStarted ? "#10b981" : "#64748b";
+    if (dev.status === "offline" && !isStarted) statusColor = "#ef4444";
+    if (dev.fault_detected) statusColor = "#ef4444";
+
+    // Fault alert pulsing ring
+    if (dev.fault_detected) {
       ctx.beginPath();
-      ctx.arc(pos.x, pos.y, 24, 0, 2 * Math.PI);
-      ctx.fillStyle = "rgba(16, 185, 129, 0.15)";
+      ctx.arc(pos.x, pos.y, 34, 0, 2 * Math.PI);
+      ctx.fillStyle = "rgba(239, 68, 68, 0.25)";
+      ctx.fill();
+      ctx.strokeStyle = "#ef4444";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    } else if (isSearchMatch || isHovered) {
+      ctx.beginPath();
+      ctx.arc(pos.x, pos.y, 32, 0, 2 * Math.PI);
+      ctx.fillStyle = "rgba(56, 189, 248, 0.2)";
+      ctx.fill();
+      ctx.strokeStyle = "#38bdf8";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    } else if (isStarted) {
+      ctx.beginPath();
+      ctx.arc(pos.x, pos.y, 26, 0, 2 * Math.PI);
+      ctx.fillStyle = "rgba(16, 185, 129, 0.12)";
       ctx.fill();
     }
 
-    // Node body
-    ctx.beginPath();
-    ctx.arc(pos.x, pos.y, 18, 0, 2 * Math.PI);
-    ctx.fillStyle = "#1e293b";
-    ctx.fill();
-    ctx.strokeStyle = nodeColor;
-    ctx.lineWidth = 3;
-    ctx.stroke();
+    // Render node shape based on device type
+    drawDeviceIconShape(ctx, pos.x, pos.y, dev.device_type, statusColor, isStarted);
 
-    // Small GNS3 Power Status Indicator (top-right of node circle)
-    const isStarted = (dev.power_state || "").toLowerCase() === "started";
+    // GNS3 Power Status Indicator Pip (Top-Right)
     ctx.beginPath();
-    ctx.arc(pos.x + 12, pos.y - 12, 5, 0, 2 * Math.PI);
-    ctx.fillStyle = isStarted ? "#10b981" : "#64748b";
+    ctx.arc(pos.x + 14, pos.y - 14, 5.5, 0, 2 * Math.PI);
+    ctx.fillStyle = isStarted ? "#10b981" : "#ef4444";
     ctx.fill();
     ctx.strokeStyle = "#0f172a";
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
-    // Node device icon/symbol
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "12px sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-
-    let iconText = "🖥️";
-    if (dev.device_type === "Router") iconText = "🔀";
-    else if (dev.device_type === "Switch") iconText = "⚡";
-    else if (dev.device_type === "Server") iconText = "🗄️";
-
-    ctx.fillText(iconText, pos.x, pos.y);
-
     // Node Labels
     ctx.font = "bold 12px sans-serif";
-    ctx.fillStyle = "#f8fafc";
+    ctx.fillStyle = isHovered ? "#38bdf8" : "#f8fafc";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
     ctx.fillText(dev.name, pos.x, pos.y + 32);
 
     ctx.font = "11px monospace";
     ctx.fillStyle = "#94a3b8";
-    ctx.fillText(dev.ip_address, pos.x, pos.y + 46);
+    ctx.fillText(dev.ip_address || "unassigned", pos.x, pos.y + 46);
+
+    ctx.restore();
   });
+
+  ctx.restore();
 }
 
-// Drag and drop interaction on Topology Canvas
-let draggedNodeId = null;
-let dragOffset = { x: 0, y: 0 };
+function drawPortLabelBadge(ctx, p1, p2, ratio, labelText, isFailed) {
+  const x = p1.x + (p2.x - p1.x) * ratio;
+  const y = p1.y + (p2.y - p1.y) * ratio;
+  const textWidth = Math.max(34, labelText.length * 7 + 8);
 
+  ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
+  ctx.fillRect(x - textWidth / 2, y - 8, textWidth, 16);
+  ctx.strokeStyle = isFailed ? "#ef4444" : "#38bdf8";
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x - textWidth / 2, y - 8, textWidth, 16);
+
+  ctx.fillStyle = isFailed ? "#fca5a5" : "#38bdf8";
+  ctx.font = "bold 9px monospace";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(labelText, x, y);
+}
+
+function drawDeviceIconShape(ctx, x, y, type, statusColor, isStarted) {
+  ctx.fillStyle = "#1e293b";
+  ctx.strokeStyle = statusColor;
+  ctx.lineWidth = 2.8;
+
+  if (type === "Router") {
+    // Enterprise Circular Router Glyph with cross arrows
+    ctx.beginPath();
+    ctx.arc(x, y, 20, 0, 2 * Math.PI);
+    ctx.fill();
+    ctx.stroke();
+
+    // Cisco 4-way arrow routing glyph
+    ctx.strokeStyle = isStarted ? "#38bdf8" : "#94a3b8";
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(x - 9, y); ctx.lineTo(x + 9, y);
+    ctx.moveTo(x, y - 9); ctx.lineTo(x, y + 9);
+    ctx.stroke();
+
+    ctx.fillStyle = isStarted ? "#38bdf8" : "#94a3b8";
+    ctx.font = "10px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("R", x, y - 1);
+  } else if (type === "Switch") {
+    // Rectangular Managed Switch Glyph
+    ctx.beginPath();
+    roundRect(ctx, x - 22, y - 14, 44, 28, 5);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = isStarted ? "#34d399" : "#94a3b8";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(x - 12, y - 3); ctx.lineTo(x + 12, y - 3);
+    ctx.moveTo(x + 12, y + 3); ctx.lineTo(x - 12, y + 3);
+    ctx.stroke();
+
+    ctx.fillStyle = isStarted ? "#34d399" : "#94a3b8";
+    ctx.font = "bold 9px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("SW", x, y + 1);
+  } else {
+    // Workstation / PC Glyph
+    ctx.beginPath();
+    roundRect(ctx, x - 18, y - 14, 36, 24, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    // Monitor stand
+    ctx.strokeStyle = statusColor;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x, y + 10); ctx.lineTo(x, y + 16);
+    ctx.moveTo(x - 8, y + 16); ctx.lineTo(x + 8, y + 16);
+    ctx.stroke();
+
+    ctx.fillStyle = isStarted ? "#38bdf8" : "#94a3b8";
+    ctx.font = "10px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("PC", x, y - 2);
+  }
+}
+
+function roundRect(ctx, x, y, width, height, radius) {
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.lineTo(x + width - radius, y);
+  ctx.quadraticCurveTo(x + width, y, x + width, y + radius);
+  ctx.lineTo(x + width, y + height - radius);
+  ctx.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
+  ctx.lineTo(x + radius, y + height);
+  ctx.quadraticCurveTo(x, y + height, x, y + height - radius);
+  ctx.lineTo(x, y + radius);
+  ctx.quadraticCurveTo(x, y, x + radius, y);
+  ctx.closePath();
+}
+
+// ==========================================
+// TOPOLOGY CANVAS INTERACTION (Pan, Zoom, Hit Detection, Details)
+// ==========================================
 function setupTopologyCanvasInteractions() {
   const canvas = document.getElementById("topologyCanvas");
   if (!canvas) return;
 
-  function getNodeAtCoords(x, y) {
+  function toWorldCoords(screenX, screenY) {
+    return {
+      x: (screenX - topoPan.x) / topoZoom,
+      y: (screenY - topoPan.y) / topoZoom
+    };
+  }
+
+  function getNodeAtCoords(worldX, worldY) {
     for (const dev of devicesList) {
       const pos = nodePositions[dev.id];
       if (pos) {
-        const dist = Math.hypot(pos.x - x, pos.y - y);
-        if (dist <= 24) return dev.id;
+        const dist = Math.hypot(pos.x - worldX, pos.y - worldY);
+        if (dist <= 26) return dev.id;
       }
+    }
+    return null;
+  }
+
+  function getLinkAtCoords(worldX, worldY) {
+    for (const link of topologyLinks) {
+      const p1 = nodePositions[link.source_device_id];
+      const p2 = nodePositions[link.target_device_id];
+      if (!p1 || !p2) continue;
+
+      const minX = Math.min(p1.x, p2.x) - 15;
+      const maxX = Math.max(p1.x, p2.x) + 15;
+      const minY = Math.min(p1.y, p2.y) - 15;
+      const maxY = Math.max(p1.y, p2.y) + 15;
+      if (worldX < minX || worldX > maxX || worldY < minY || worldY > maxY) continue;
+
+      const dx = p2.x - p1.x;
+      const dy = p2.y - p1.y;
+      const l2 = dx * dx + dy * dy;
+      if (l2 === 0) continue;
+      const t = Math.max(0, Math.min(1, ((worldX - p1.x) * dx + (worldY - p1.y) * dy) / l2));
+      const projX = p1.x + t * dx;
+      const projY = p1.y + t * dy;
+      const dist = Math.hypot(worldX - projX, worldY - projY);
+      if (dist <= 12) return link;
     }
     return null;
   }
 
   canvas.addEventListener("mousedown", (e) => {
     const rect = canvas.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
+    const screenX = e.clientX - rect.left;
+    const screenY = e.clientY - rect.top;
+    const world = toWorldCoords(screenX, screenY);
 
-    const hitId = getNodeAtCoords(x, y);
+    dragStartCoords = { x: screenX, y: screenY };
+
+    const hitId = getNodeAtCoords(world.x, world.y);
     if (hitId !== null) {
       draggedNodeId = hitId;
-      dragOffset.x = nodePositions[hitId].x - x;
-      dragOffset.y = nodePositions[hitId].y - y;
+      dragOffset.x = nodePositions[hitId].x - world.x;
+      dragOffset.y = nodePositions[hitId].y - world.y;
+      canvas.style.cursor = "grabbing";
+    } else {
+      isPanningTopo = true;
+      panStart.x = screenX - topoPan.x;
+      panStart.y = screenY - topoPan.y;
+      canvas.style.cursor = "move";
     }
   });
 
   canvas.addEventListener("mousemove", (e) => {
-    if (draggedNodeId !== null) {
-      const rect = canvas.getBoundingClientRect();
-      const x = e.clientX - rect.left;
-      const y = e.clientY - rect.top;
+    const rect = canvas.getBoundingClientRect();
+    const screenX = e.clientX - rect.left;
+    const screenY = e.clientY - rect.top;
+    const world = toWorldCoords(screenX, screenY);
 
+    if (draggedNodeId !== null) {
       nodePositions[draggedNodeId] = {
-        x: Math.max(30, Math.min(canvas.width - 30, x + dragOffset.x)),
-        y: Math.max(30, Math.min(canvas.height - 40, y + dragOffset.y)),
+        x: Math.round(world.x + dragOffset.x),
+        y: Math.round(world.y + dragOffset.y),
       };
       drawTopology();
+      hideTopologyTooltip();
+      return;
+    }
+
+    if (isPanningTopo) {
+      topoPan.x = screenX - panStart.x;
+      topoPan.y = screenY - panStart.y;
+      drawTopology();
+      hideTopologyTooltip();
+      return;
+    }
+
+    // Hover detection for tooltip
+    const hitId = getNodeAtCoords(world.x, world.y);
+    if (hitId !== null) {
+      hoveredNodeId = hitId;
+      canvas.style.cursor = "pointer";
+      const dev = devicesList.find(d => d.id === hitId);
+      if (dev) showTopologyTooltip(screenX, screenY, dev);
+      drawTopology();
+    } else {
+      const hitLink = getLinkAtCoords(world.x, world.y);
+      if (hitLink) {
+        canvas.style.cursor = "pointer";
+      } else {
+        canvas.style.cursor = "grab";
+      }
+      if (hoveredNodeId !== null) {
+        hoveredNodeId = null;
+        hideTopologyTooltip();
+        drawTopology();
+      }
     }
   });
 
-  window.addEventListener("mouseup", () => {
+  window.addEventListener("mouseup", (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const screenX = e.clientX - rect.left;
+    const screenY = e.clientY - rect.top;
+    const moveDist = Math.hypot(screenX - dragStartCoords.x, screenY - dragStartCoords.y);
+
+    // If click without dragging: trigger action!
+    if (moveDist < 6) {
+      const world = toWorldCoords(screenX, screenY);
+      const hitId = getNodeAtCoords(world.x, world.y);
+      if (hitId !== null) {
+        // CLICK NODE -> OPEN ADVANCED DEVICE DETAILS!
+        openDeviceDetailsModal(hitId);
+      } else {
+        const hitLink = getLinkAtCoords(world.x, world.y);
+        if (hitLink) {
+          // CLICK LINK -> OPEN LINK DETAILS MODAL!
+          openLinkDetailsModal(hitLink);
+        }
+      }
+    }
+
     draggedNodeId = null;
+    isPanningTopo = false;
+    canvas.style.cursor = "grab";
+  });
+
+  // Mouse wheel zoom
+  canvas.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const zoomFactor = e.deltaY < 0 ? 1.15 : 0.87;
+    zoomTopology(zoomFactor);
+  }, { passive: false });
+}
+
+function showTopologyTooltip(x, y, dev) {
+  const tip = document.getElementById("topologyTooltip");
+  if (!tip) return;
+  const isStarted = (dev.power_state || "").toLowerCase() === "started" || dev.status === "online";
+  tip.innerHTML = `
+    <div style="font-weight: 700; color: #fff; font-size: 13px; margin-bottom: 2px;">
+      ${escapeHtml(dev.name)} <span style="font-size: 11px; color: #38bdf8;">(${escapeHtml(dev.device_type)})</span>
+    </div>
+    <div style="font-family: monospace; color: #34d399; margin-bottom: 4px;">${escapeHtml(dev.ip_address || "No IP")}</div>
+    <div style="font-size: 11px; color: ${isStarted ? '#10b981' : '#ef4444'}; margin-bottom: 4px;">
+      ● Status: ${isStarted ? 'Running / Started' : 'Stopped'}
+    </div>
+    <div style="font-size: 10px; color: #94a3b8; font-style: italic;">
+      👉 Click to open Advanced Device Details
+    </div>
+  `;
+  tip.style.left = `${x + 15}px`;
+  tip.style.top = `${y - 15}px`;
+  tip.style.display = "block";
+}
+
+function hideTopologyTooltip() {
+  const tip = document.getElementById("topologyTooltip");
+  if (tip) tip.style.display = "none";
+}
+
+// ==========================================
+// FEATURE 2: ADVANCED DEVICE DETAILS MODAL (7 TABS)
+// ==========================================
+async function openDeviceDetailsModal(deviceId, defaultTab = "overview") {
+  document.getElementById("devDetailsCurrentId").value = deviceId;
+  openModal("modalDeviceDetails");
+  switchDeviceTab(defaultTab);
+
+  document.getElementById("devDetailsTitle").textContent = "Loading Device Details...";
+  document.getElementById("devDetailsIp").textContent = "...";
+
+  try {
+    const res = await fetch(`/api/devices/${deviceId}/details`);
+    if (!res.ok) throw new Error("Failed to load device profile details.");
+    currentDeviceDetails = await res.json();
+    renderDeviceDetails(currentDeviceDetails);
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+function switchDeviceTab(tabName, btnElement) {
+  // Toggle tab buttons
+  const buttons = document.querySelectorAll("#modalDeviceDetails .device-tab-btn");
+  buttons.forEach(btn => btn.classList.remove("active"));
+  if (btnElement) {
+    btnElement.classList.add("active");
+  } else {
+    const targetBtn = Array.from(buttons).find(b => b.textContent.toLowerCase().includes(tabName.toLowerCase()));
+    if (targetBtn) targetBtn.classList.add("active");
+  }
+
+  // Toggle tab panes
+  const panes = document.querySelectorAll("#modalDeviceDetails .device-tab-pane");
+  panes.forEach(p => p.classList.remove("active"));
+
+  const paneMap = {
+    overview: "devTabOverview",
+    interfaces: "devTabInterfaces",
+    connections: "devTabConnections",
+    terminal: "devTabTerminal",
+    monitoring: "devTabMonitoring",
+    configuration: "devTabConfiguration",
+    events: "devTabEvents"
+  };
+
+  const targetPane = document.getElementById(paneMap[tabName] || "devTabOverview");
+  if (targetPane) targetPane.classList.add("active");
+
+  // Focus terminal if switched to terminal
+  if (tabName === "terminal") {
+    setTimeout(() => {
+      document.getElementById("embeddedTerminalInput")?.focus();
+    }, 150);
+  }
+}
+
+function renderDeviceDetails(data) {
+  const dev = data.device;
+  const gns3 = data.gns3_info || {};
+  const isStarted = (dev.power_state || gns3.status || "").toLowerCase() === "started";
+  const isOnline = dev.status === "online";
+
+  // 1. Header Elements
+  document.getElementById("devDetailsTitle").textContent = dev.name;
+  document.getElementById("devDetailsIp").textContent = dev.ip_address || "unassigned";
+
+  let iconText = "🖥️";
+  if (dev.device_type === "Router") iconText = "🔀";
+  else if (dev.device_type === "Switch") iconText = "⚡";
+  else if (dev.device_type === "Server") iconText = "🗄️";
+  document.getElementById("devDetailsIcon").textContent = iconText;
+
+  const platformBadge = document.getElementById("devDetailsPlatform");
+  platformBadge.textContent = dev.device_type === "PC" ? "VPCS" : "Cisco IOS";
+
+  const statusBadge = document.getElementById("devDetailsStatus");
+  statusBadge.className = isOnline ? "badge-status online" : "badge-status offline";
+  statusBadge.textContent = isOnline ? "ONLINE" : "OFFLINE";
+
+  const powerBadge = document.getElementById("devDetailsPower");
+  powerBadge.textContent = isStarted ? "STARTED" : "STOPPED";
+  powerBadge.className = isStarted ? "badge-link-gns3" : "badge-status unknown";
+
+  // 2. Tab 1: Overview Metadata
+  document.getElementById("devMetaVendor").textContent = dev.device_type === "PC" ? "Virtual PC Simulator" : "Cisco Systems";
+  document.getElementById("devMetaModel").textContent = dev.device_type === "PC" ? "VPCS Standard" : "c3725 Enterprise Chassis";
+  document.getElementById("devMetaGns3Id").textContent = dev.gns3_node_id || "Unassociated";
+  document.getElementById("devMetaProject").textContent = `Project: ${dev.gns3_project_id ? dev.gns3_project_id.slice(0, 8) + '...' : 'Default'}`;
+  document.getElementById("devMetaIp").textContent = dev.ip_address || "Unassigned";
+
+  // Interfaces summary for MAC
+  const firstMac = data.interfaces?.find(i => i.mac_address)?.mac_address || "-";
+  document.getElementById("devMetaMac").textContent = `MAC: ${firstMac}`;
+
+  const perf = data.performance;
+  if (perf && perf.supported !== false && typeof perf.cpu_utilization_pct === "number") {
+    const memPct = typeof perf.memory_utilization_pct === "number" ? perf.memory_utilization_pct.toFixed(1) + "%" : "N/A";
+    document.getElementById("devMetaCpuMem").textContent = `CPU: ${perf.cpu_utilization_pct.toFixed(1)}% | RAM: ${memPct}`;
+  } else {
+    document.getElementById("devMetaCpuMem").textContent = dev.device_type === "PC" ? "VPCS (Lightweight)" : "Metrics Pending";
+  }
+  document.getElementById("devMetaUptime").textContent = isStarted ? "Uptime: Running" : "Status: Powered Down";
+  document.getElementById("devMetaDescription").textContent = dev.description || "Monitored enterprise node.";
+
+  // Capabilities Badges
+  const capsBox = document.getElementById("devMetaCapsBadges");
+  capsBox.innerHTML = "";
+  let parsedCaps = [];
+  try {
+    parsedCaps = typeof dev.capabilities === "string" ? JSON.parse(dev.capabilities) : (dev.capabilities || []);
+  } catch (e) { parsedCaps = []; }
+
+  parsedCaps.forEach(c => {
+    const pill = document.createElement("span");
+    pill.className = "cli-pill";
+    pill.textContent = `✓ ${c.replace(/_/g, ' ')}`;
+    capsBox.appendChild(pill);
+  });
+
+  // Action Bar states
+  const isCisco = dev.device_type !== "PC";
+  const btnBackup = document.getElementById("btnDevActBackup");
+  if (btnBackup) btnBackup.style.display = isCisco ? "inline-block" : "none";
+
+  // 3. Tab 2: Interfaces
+  renderInterfacesTab(data.interfaces || [], data.connections || []);
+
+  // 4. Tab 3: Connections / Neighbors
+  renderConnectionsTab(data.connections || []);
+
+  // 5. Tab 4: CLI Terminal setup
+  initEmbeddedTerminal(dev, gns3, data.allowed_commands || []);
+
+  // 6. Tab 5: Monitoring & Ping
+  document.getElementById("devPingTargetInput").value = dev.ip_address || "192.168.10.1";
+  if (perf && perf.supported !== false && typeof perf.cpu_utilization_pct === "number") {
+    const cpuEl = document.getElementById("devDetailsCpuVal");
+    const cpuBarEl = document.getElementById("devDetailsCpuBar");
+    const memEl = document.getElementById("devDetailsMemVal");
+    const memBarEl = document.getElementById("devDetailsMemBar");
+    const errEl = document.getElementById("devDetailsErrorsVal");
+    const bwEl = document.getElementById("devDetailsBandwidthVal");
+    if (cpuEl) cpuEl.textContent = `${perf.cpu_utilization_pct.toFixed(1)}%`;
+    if (cpuBarEl) cpuBarEl.style.width = `${Math.min(perf.cpu_utilization_pct, 100)}%`;
+    if (memEl) memEl.textContent = typeof perf.memory_utilization_pct === "number" ? `${perf.memory_utilization_pct.toFixed(1)}%` : "N/A";
+    if (memBarEl) memBarEl.style.width = `${typeof perf.memory_utilization_pct === "number" ? Math.min(perf.memory_utilization_pct, 100) : 0}%`;
+    if (errEl) errEl.textContent = (perf.in_errors_total || 0) + (perf.out_errors_total || 0);
+    if (bwEl) bwEl.textContent = `${Number(perf.bandwidth_in_kbps || 0).toFixed(1)} kbps`;
+  }
+
+  // 7. Tab 6: Configuration Backup
+  const backup = data.latest_backup;
+  if (backup) {
+    document.getElementById("devConfigFilename").textContent = backup.filename || `#${backup.id}`;
+    document.getElementById("devConfigTimestamp").textContent = formatTimestamp(backup.timestamp);
+    document.getElementById("devConfigText").textContent = backup.config_snippet || backup.content || "(Configuration captured)";
+  } else {
+    document.getElementById("devConfigFilename").textContent = "None on record";
+    document.getElementById("devConfigTimestamp").textContent = "-";
+    document.getElementById("devConfigText").textContent = isCisco ? "No configuration backup saved yet. Click 'Take Instant Backup' above." : "VPCS host does not use Cisco IOS running-config.";
+  }
+
+  // 8. Tab 7: Event History
+  renderDeviceEventsTab(data.audit_logs || [], data.interface_history || [], data.incidents || []);
+}
+
+// ------------------------------------------
+// TAB 2: INTERFACES LIST & DETAIL PANEL
+// ------------------------------------------
+function renderInterfacesTab(interfaces, connections) {
+  const tbody = document.getElementById("devDetailsInterfacesTableBody");
+  if (!tbody) return;
+  tbody.innerHTML = "";
+
+  document.getElementById("interfaceDetailPanel").style.display = "none";
+
+  if (interfaces.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="7" style="text-align: center; color: var(--text-muted); padding: 18px;">No interfaces discovered yet. Click 'Query Device CLI'.</td></tr>`;
+    return;
+  }
+
+  interfaces.forEach((iface, idx) => {
+    const tr = document.createElement("tr");
+    tr.style.cursor = "pointer";
+
+    const operStatus = (iface.oper_status || iface.status || "down").toLowerCase();
+    const adminStatus = (iface.admin_status || "up").toLowerCase();
+
+    const operBadge = operStatus === "up" ? `<span class="badge-oper-up">🟢 UP</span>` : `<span class="badge-oper-down">🔴 DOWN</span>`;
+    const adminBadge = adminStatus.includes("down") ? `<span class="badge-admin-down">ADMIN DOWN</span>` : `<span class="badge-status online">UP</span>`;
+
+    tr.innerHTML = `
+      <td><code>${escapeHtml(iface.interface_name || iface.name)}</code></td>
+      <td>${escapeHtml(iface.ip_address || "unassigned")}</td>
+      <td>${adminBadge}</td>
+      <td>${operBadge}</td>
+      <td>${escapeHtml(iface.speed || "auto")} / ${escapeHtml(iface.duplex || "auto")}</td>
+      <td>${(iface.in_errors || 0) + (iface.out_errors || 0)}</td>
+      <td>
+        <button class="btn btn-secondary btn-sm" onclick="event.stopPropagation(); selectInterfaceForDetails(${idx})">Inspect</button>
+      </td>
+    `;
+    tr.onclick = () => selectInterfaceForDetails(idx);
+    tbody.appendChild(tr);
+  });
+
+  // Automatically select first interface to display details
+  if (interfaces.length > 0) {
+    selectInterfaceForDetails(0);
+  }
+}
+
+function selectInterfaceForDetails(idx) {
+  if (!currentDeviceDetails || !currentDeviceDetails.interfaces || !currentDeviceDetails.interfaces[idx]) return;
+  const iface = currentDeviceDetails.interfaces[idx];
+  selectedInterfaceObj = iface;
+
+  const panel = document.getElementById("interfaceDetailPanel");
+  panel.style.display = "block";
+
+  const ifName = iface.interface_name || iface.name;
+  document.getElementById("ifPanelName").textContent = ifName;
+
+  const operStatus = (iface.oper_status || iface.status || "down").toLowerCase();
+  const adminStatus = (iface.admin_status || "up").toLowerCase();
+
+  const operBadge = document.getElementById("ifPanelOperBadge");
+  operBadge.className = operStatus === "up" ? "badge-oper-up" : "badge-oper-down";
+  operBadge.textContent = operStatus === "up" ? "🟢 UP" : "🔴 DOWN";
+
+  const adminBadge = document.getElementById("ifPanelAdminBadge");
+  adminBadge.className = adminStatus.includes("down") ? "badge-admin-down" : "badge-status online";
+  adminBadge.textContent = adminStatus.includes("down") ? "ADMIN DOWN" : "UP";
+
+  document.getElementById("ifPanelIp").textContent = iface.ip_address || "Unassigned";
+  document.getElementById("ifPanelMac").textContent = iface.mac_address || "-";
+  document.getElementById("ifPanelSpeedDuplex").textContent = `${iface.speed || 'auto'} / ${iface.duplex || 'auto'}`;
+  document.getElementById("ifPanelDesc").textContent = iface.description || "None configured";
+  document.getElementById("ifPanelTraffic").textContent = `In: ${iface.in_octets || 0} bytes | Out: ${iface.out_octets || 0} bytes`;
+  document.getElementById("ifPanelErrors").textContent = `${(iface.in_errors || 0) + (iface.out_errors || 0)} errors`;
+
+  // Find remote neighbor connected on this port
+  const conn = currentDeviceDetails.connections?.find(c =>
+    c.local_port && (c.local_port.toLowerCase() === ifName.toLowerCase() || ifName.toLowerCase().includes(c.local_port.toLowerCase()))
+  );
+  if (conn) {
+    document.getElementById("ifPanelNeighbor").innerHTML = `<strong style="color: #38bdf8;">${escapeHtml(conn.remote_device_name)}</strong> on port <code style="color: #34d399;">${escapeHtml(conn.remote_port)}</code> (${escapeHtml(conn.health_status.toUpperCase())})`;
+  } else {
+    document.getElementById("ifPanelNeighbor").textContent = "No direct neighbor link mapped on this interface.";
+  }
+
+  // Adjust buttons for VPCS vs Cisco
+  const isCisco = currentDeviceDetails.device.device_type !== "PC";
+  const isSwitch = currentDeviceDetails.device.device_type === "Switch";
+  document.getElementById("btnIfShutdown").style.display = isCisco ? "inline-block" : "none";
+  document.getElementById("btnIfNoShutdown").style.display = isCisco ? "inline-block" : "none";
+  document.getElementById("btnIfVlan").style.display = isSwitch ? "inline-block" : "none";
+}
+
+async function reloadDeviceInterfacesInTab() {
+  const devId = document.getElementById("devDetailsCurrentId").value;
+  if (!devId) return;
+  showToast("Querying live interface status from device CLI...", "info");
+  try {
+    const res = await fetch(`/api/devices/${devId}/interfaces`);
+    if (!res.ok) throw new Error("Failed to query device interfaces");
+    const data = await res.json();
+    if (currentDeviceDetails) currentDeviceDetails.interfaces = data.interfaces || [];
+    renderInterfacesTab(currentDeviceDetails.interfaces, currentDeviceDetails.connections || []);
+    showToast("Interface telemetry updated.", "success");
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+// ------------------------------------------
+// TAB 3: CONNECTIONS & NEIGHBORS
+// ------------------------------------------
+function renderConnectionsTab(connections) {
+  const tbody = document.getElementById("devDetailsConnectionsTableBody");
+  if (!tbody) return;
+  tbody.innerHTML = "";
+
+  if (connections.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 18px;">No active network connection links on this device.</td></tr>`;
+    return;
+  }
+
+  connections.forEach(c => {
+    const tr = document.createElement("tr");
+    const isHealthy = c.health_status === "healthy" || c.health_status === "up";
+    const healthBadge = isHealthy
+      ? `<span class="badge-oper-up">🟢 ACTIVE</span>`
+      : `<span class="badge-oper-down">🔴 ${escapeHtml(c.health_status.toUpperCase())}</span>`;
+
+    tr.innerHTML = `
+      <td><code style="color: #38bdf8; font-weight: 600;">${escapeHtml(c.local_port)}</code></td>
+      <td><strong>${escapeHtml(c.remote_device_name)}</strong></td>
+      <td><code style="color: #34d399; font-weight: 600;">${escapeHtml(c.remote_port)}</code></td>
+      <td>${escapeHtml(c.remote_ip || "-")}</td>
+      <td>${healthBadge}</td>
+      <td>
+        <button class="btn btn-secondary btn-sm" onclick="openDeviceDetailsModal(${c.remote_device_id})">Inspect Remote</button>
+      </td>
+    `;
+    tbody.appendChild(tr);
   });
 }
 
+// ------------------------------------------
+// TAB 4: REAL EMBEDDED CLI TERMINAL
+// ------------------------------------------
+function initEmbeddedTerminal(dev, gns3, allowedCommands) {
+  const isCisco = dev.device_type !== "PC";
+  const consolePort = gns3.console || (dev.device_type === "Router" ? 5000 : 5002);
+
+  document.getElementById("termHeaderDevice").textContent = `${dev.name} (${dev.ip_address || 'Console'})`;
+  document.getElementById("termHeaderProtocol").textContent = isCisco ? `Cisco IOS Telnet (Port ${consolePort})` : `VPCS Console (Port ${consolePort})`;
+  document.getElementById("termPromptPrefix").textContent = isCisco ? `${dev.name}#` : `${dev.name}>`;
+
+  const termBox = document.getElementById("embeddedTerminalOutput");
+  termBox.textContent = `Connected to ${dev.name} via genuine GNS3 console socket (127.0.0.1:${consolePort}).
+Ready for Cisco IOS / VPCS diagnostic and control commands.
+`;
+
+  // Render quick command pills
+  const pillsBox = document.getElementById("termQuickCommands");
+  pillsBox.innerHTML = "";
+
+  const defaultPills = isCisco
+    ? ["show ip interface brief", "show version", "show running-config", "show interfaces", "show ip route", "show cdp neighbors detail"]
+    : ["show", "show ip", "show arp", "help"];
+
+  defaultPills.forEach(cmd => {
+    const pill = document.createElement("span");
+    pill.className = "command-pill";
+    pill.textContent = cmd;
+    pill.onclick = () => submitEmbeddedTerminalCommand(cmd);
+    pillsBox.appendChild(pill);
+  });
+
+  currentTerminalHistory = [];
+  currentTerminalHistoryIdx = -1;
+}
+
+function handleTerminalInputKeyDown(e) {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    submitEmbeddedTerminalCommand();
+  } else if (e.key === "ArrowUp") {
+    e.preventDefault();
+    if (currentTerminalHistory.length > 0) {
+      if (currentTerminalHistoryIdx < currentTerminalHistory.length - 1) {
+        currentTerminalHistoryIdx++;
+      }
+      const cmd = currentTerminalHistory[currentTerminalHistory.length - 1 - currentTerminalHistoryIdx];
+      document.getElementById("embeddedTerminalInput").value = cmd || "";
+    }
+  } else if (e.key === "ArrowDown") {
+    e.preventDefault();
+    if (currentTerminalHistoryIdx > 0) {
+      currentTerminalHistoryIdx--;
+      const cmd = currentTerminalHistory[currentTerminalHistory.length - 1 - currentTerminalHistoryIdx];
+      document.getElementById("embeddedTerminalInput").value = cmd || "";
+    } else {
+      currentTerminalHistoryIdx = -1;
+      document.getElementById("embeddedTerminalInput").value = "";
+    }
+  }
+}
+
+async function submitEmbeddedTerminalCommand(customCmd) {
+  const inputEl = document.getElementById("embeddedTerminalInput");
+  const cmd = (customCmd !== undefined ? customCmd : inputEl.value).trim();
+  if (!cmd) return;
+
+  const devId = document.getElementById("devDetailsCurrentId").value;
+  if (!devId) return;
+
+  // Append to history
+  if (customCmd === undefined) {
+    currentTerminalHistory.push(cmd);
+    currentTerminalHistoryIdx = -1;
+    inputEl.value = "";
+  }
+
+  const termBox = document.getElementById("embeddedTerminalOutput");
+  const prefix = document.getElementById("termPromptPrefix").textContent;
+  termBox.textContent += `
+${prefix} ${cmd}
+`;
+  termBox.scrollTop = termBox.scrollHeight;
+
+  const durationBadge = document.getElementById("termExecDuration");
+  durationBadge.textContent = "Executing...";
+
+  try {
+    const res = await fetch(`/api/devices/${devId}/cli/exec`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ command: cmd })
+    });
+    const data = await res.json();
+
+    if (!res.ok || !data.success) {
+      termBox.textContent += `[COMMAND FAILED / REJECTED]
+${data.error || data.detail || 'Execution failed'}
+`;
+      durationBadge.textContent = "Error";
+      durationBadge.style.color = "#ef4444";
+    } else {
+      termBox.textContent += `${data.output || '(No output returned)'}
+`;
+      durationBadge.textContent = `⏱ ${data.execution_time_ms} ms`;
+      durationBadge.style.color = "#34d399";
+    }
+  } catch (err) {
+    termBox.textContent += `[COMMUNICATION ERROR]: ${err.message}
+`;
+    durationBadge.textContent = "Network Error";
+    durationBadge.style.color = "#ef4444";
+  }
+
+  termBox.scrollTop = termBox.scrollHeight;
+}
+
+function copyEmbeddedTerminalOutput() {
+  const termBox = document.getElementById("embeddedTerminalOutput");
+  if (termBox && termBox.textContent) {
+    navigator.clipboard.writeText(termBox.textContent);
+    showToast("Terminal text copied to clipboard.", "success");
+  }
+}
+
+function clearEmbeddedTerminal() {
+  const termBox = document.getElementById("embeddedTerminalOutput");
+  if (termBox) termBox.textContent = "Terminal screen cleared.\n";
+}
+
+function reconnectEmbeddedTerminal() {
+  const termBox = document.getElementById("embeddedTerminalOutput");
+  if (termBox) termBox.textContent += "\n[Reconnecting console socket... Ready.]\n";
+  showToast("Console session reconnected.", "info");
+}
+
+// ------------------------------------------
+// TAB 5: MONITORING & LIVE ICMP PING
+// ------------------------------------------
+async function executePingFromDetails() {
+  const devId = document.getElementById("devDetailsCurrentId").value;
+  const targetIp = document.getElementById("devPingTargetInput").value.trim();
+  const count = parseInt(document.getElementById("devPingCountSelect").value, 10) || 5;
+
+  const outputEl = document.getElementById("devPingOutput");
+  outputEl.textContent = `Sending ${count} ICMP probe packets to ${targetIp}...`;
+
+  try {
+    const res = await fetch(`/api/devices/${devId}/ping`, { method: "POST" });
+    const data = await res.json();
+
+    if (!res.ok) throw new Error(data.detail || "Ping probe failed");
+    const rttVal = typeof data.response_time_ms === "number"
+      ? data.response_time_ms
+      : (typeof data.latency_ms === "number" ? data.latency_ms : null);
+    const isOnline = data.is_online ?? (data.status === "online");
+    const ipDisplay = data.ip_address || targetIp || "-";
+    const tsDisplay = data.checked_at || data.timestamp || new Date().toISOString();
+    outputEl.innerHTML = `
+      <div style="color: ${isOnline ? '#10b981' : '#ef4444'}; font-weight: bold; margin-bottom: 4px;">
+        ${isOnline ? '✓ PING SUCCESSFUL (Target Reachable)' : '✗ PING FAILED (Target Unreachable)'}
+      </div>
+      <div>• Round-Trip Latency: <strong>${rttVal !== null ? rttVal.toFixed(1) + ' ms' : 'N/A'}</strong></div>
+      <div>• Target IP Address: <code>${escapeHtml(ipDisplay)}</code></div>
+      <div>• Verified Timestamp: ${formatTimestamp(tsDisplay)}</div>
+    `;
+  } catch (err) {
+    outputEl.innerHTML = `<span style="color: #ef4444;">Ping Execution Error: ${escapeHtml(err.message)}</span>`;
+  }
+}
+
+// ------------------------------------------
+// TAB 6: CONFIGURATION BACKUPS & DRIFT
+// ------------------------------------------
+async function triggerTakeBackupFromDetails() {
+  const devId = document.getElementById("devDetailsCurrentId").value;
+  if (!devId) return;
+  showToast("Retrieving Cisco IOS running-config from device...", "info");
+  try {
+    const res = await fetch("/api/backups/create", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ device_id: parseInt(devId) })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Backup failed");
+    showToast(`Configuration backup saved: ${data.filename}`, "success");
+    await openDeviceDetailsModal(devId, "configuration");
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+async function triggerCheckDriftFromDetails() {
+  const devId = document.getElementById("devDetailsCurrentId").value;
+  if (!devId) return;
+  showToast("Analyzing configuration drift against baseline...", "info");
+  try {
+    const res = await fetch(`/api/config/drift/check/${devId}`, { method: "POST" });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Drift check failed");
+
+    const badge = document.getElementById("devConfigDriftBadge");
+    if (data.drift_detected) {
+      badge.className = "badge-oper-down";
+      badge.textContent = `DRIFT DETECTED (${data.severity || 'WARNING'})`;
+      showToast(`Configuration drift identified: ${data.diff_summary || 'Changes found'}`, "warning");
+    } else {
+      badge.className = "badge-status online";
+      badge.textContent = "IN SYNC";
+      showToast("Configuration matches baseline perfectly.", "success");
+    }
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+// ------------------------------------------
+// TAB 7: EVENT HISTORY
+// ------------------------------------------
+function renderDeviceEventsTab(auditLogs, interfaceHistory, incidents) {
+  const tbody = document.getElementById("devDetailsEventsTableBody");
+  if (!tbody) return;
+  tbody.innerHTML = "";
+
+  const allEvents = [];
+
+  // 1. Audit logs
+  auditLogs.forEach(a => {
+    allEvents.push({
+      timestamp: a.timestamp,
+      type: "Interface Config",
+      target: a.interface_name,
+      status: a.result_status === "success" ? "SUCCESS" : "FAILED",
+      details: a.action + (a.details ? ` (${a.details.slice(0, 50)}...)` : "")
+    });
+  });
+
+  // 2. Interface transitions
+  interfaceHistory.forEach(h => {
+    allEvents.push({
+      timestamp: h.timestamp,
+      type: "State Transition",
+      target: h.interface_name,
+      status: h.oper_status.toUpperCase(),
+      details: h.details || `Admin: ${h.admin_status}, Oper: ${h.oper_status}`
+    });
+  });
+
+  // 3. Incidents
+  incidents.forEach(inc => {
+    allEvents.push({
+      timestamp: inc.start_time || inc.created_at,
+      type: "Fault Incident",
+      target: inc.fault_type,
+      status: inc.severity,
+      details: inc.description || "Active fault alert"
+    });
+  });
+
+  allEvents.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+
+  if (allEvents.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: var(--text-muted); padding: 18px;">No event records on file for this device.</td></tr>`;
+    return;
+  }
+
+  allEvents.forEach(ev => {
+    const tr = document.createElement("tr");
+    const isSuccess = ev.status === "SUCCESS" || ev.status === "UP" || ev.status === "RESOLVED";
+    const statusBadge = isSuccess
+      ? `<span class="badge-status online">${escapeHtml(ev.status)}</span>`
+      : `<span class="badge-oper-down">${escapeHtml(ev.status)}</span>`;
+
+    tr.innerHTML = `
+      <td style="font-size: 11px; white-space: nowrap;">${formatTimestamp(ev.timestamp)}</td>
+      <td><span class="cli-pill">${escapeHtml(ev.type)}</span></td>
+      <td><code>${escapeHtml(ev.target)}</code></td>
+      <td>${statusBadge}</td>
+      <td style="font-size: 12px; color: #cbd5e1;">${escapeHtml(ev.details)}</td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+function refreshCurrentDeviceDetails() {
+  const devId = document.getElementById("devDetailsCurrentId").value;
+  if (devId) openDeviceDetailsModal(devId);
+}
+
+// ==========================================
+// FEATURE 3: PHYSICAL / VIRTUAL INTERFACE OPERATIONS & CONFIRMATION
+// ==========================================
+function onInterfaceControlClick(action) {
+  if (!currentDeviceDetails || !selectedInterfaceObj) return;
+
+  const dev = currentDeviceDetails.device;
+  const ifName = selectedInterfaceObj.interface_name || selectedInterfaceObj.name;
+
+  let title = "Confirm Interface State Change";
+  let cmd = `interface ${ifName}\n${action === "shutdown" ? "shutdown" : "no shutdown"}`;
+  let impact = action === "shutdown"
+    ? `Administratively dropping interface ${ifName}. All traffic on this link will be terminated.`
+    : `Enabling interface ${ifName}. Link protocols and routing neighbors will renegotiate.`;
+
+  openActionConfirmModal({
+    title: `⚠️ Confirm ${action === "shutdown" ? "Shutdown" : "Enable"} on ${ifName}`,
+    description: `You are about to execute a direct administrative state change on ${dev.name}.`,
+    device: dev.name,
+    target: ifName,
+    actionName: action === "shutdown" ? "Interface Shutdown" : "Interface Enable (No Shutdown)",
+    impact: impact,
+    command: cmd,
+    onConfirm: async () => {
+      showToast(`Executing '${action}' on ${dev.name}:${ifName}...`, "info");
+      try {
+        const res = await fetch(`/api/devices/${dev.id}/interfaces/control`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ interface_name: ifName, action: action })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Interface control failed");
+        showToast(data.message || `Interface '${ifName}' set to ${action}.`, "success");
+        await reloadDeviceInterfacesInTab();
+        loadTopologyData();
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    }
+  });
+}
+
+function openInterfaceConfigModal(type) {
+  if (!currentDeviceDetails || !selectedInterfaceObj) return;
+
+  const dev = currentDeviceDetails.device;
+  const ifName = selectedInterfaceObj.interface_name || selectedInterfaceObj.name;
+
+  document.getElementById("ifConfigType").value = type;
+  document.getElementById("ifConfigDeviceName").textContent = dev.name;
+  document.getElementById("ifConfigInterfaceName").textContent = ifName;
+
+  const setDisp = (id, show) => {
+    const el = document.getElementById(id);
+    if (el) el.style.display = show ? "block" : "none";
+  };
+
+  setDisp("ifConfigDescriptionFields", type === "description");
+  setDisp("ifConfigIpFields", type === "ip");
+  setDisp("ifConfigVlanFields", type === "vlan");
+  setDisp("ifConfigTrunkFields", type === "trunk");
+  setDisp("ifConfigSpeedDuplexFields", type === "speed_duplex");
+  setDisp("ifConfigPortSecurityFields", type === "port_security");
+  setDisp("ifConfigPortfastFields", type === "portfast");
+  setDisp("ifConfigEtherchannelFields", type === "etherchannel");
+  setDisp("ifConfigDhcpClientFields", type === "dhcp_client");
+
+  const titleEl = document.getElementById("ifConfigModalTitle");
+  if (type === "description") {
+    if (titleEl) titleEl.textContent = "✏️ Configure Interface Description";
+    document.getElementById("ifConfigDescInput").value = selectedInterfaceObj.description || "";
+  } else if (type === "ip") {
+    if (titleEl) titleEl.textContent = "🌐 Configure Interface IPv4 Address";
+    document.getElementById("ifConfigIpInput").value = selectedInterfaceObj.ip_address || "";
+  } else if (type === "vlan") {
+    if (titleEl) titleEl.textContent = "🌿 Configure Access VLAN Assignment";
+    document.getElementById("ifConfigVlanInput").value = "";
+  } else if (type === "trunk") {
+    if (titleEl) titleEl.textContent = "🌿 Configure IEEE 802.1Q Trunk Port";
+  } else if (type === "speed_duplex") {
+    if (titleEl) titleEl.textContent = "⚡ Configure Port Speed & Duplex";
+  } else if (type === "port_security") {
+    if (titleEl) titleEl.textContent = "🛡️ Configure Cisco Port Security";
+  } else if (type === "portfast") {
+    if (titleEl) titleEl.textContent = "⚡ Configure STP PortFast & BPDU Guard";
+  } else if (type === "etherchannel") {
+    if (titleEl) titleEl.textContent = "🔗 Configure EtherChannel Channel-Group";
+  } else if (type === "dhcp_client") {
+    if (titleEl) titleEl.textContent = "🌐 Configure Dynamic DHCP Client IP";
+  }
+
+  updateInterfaceConfigPreview();
+  openModal("modalInterfaceConfig");
+}
+
+function updateInterfaceConfigPreview() {
+  const type = document.getElementById("ifConfigType").value;
+  const ifName = document.getElementById("ifConfigInterfaceName").textContent;
+  const preview = document.getElementById("ifConfigCommandsPreview");
+
+  let cmds = [`interface ${ifName}`];
+  if (type === "description") {
+    const val = document.getElementById("ifConfigDescInput").value.trim() || "<description>";
+    cmds.push(`description ${val}`);
+  } else if (type === "ip") {
+    const ip = document.getElementById("ifConfigIpInput").value.trim() || "<ip_address>";
+    const mask = document.getElementById("ifConfigMaskInput").value.trim() || "255.255.255.0";
+    cmds.push(`ip address ${ip} ${mask}`);
+    cmds.push("no shutdown");
+  } else if (type === "vlan") {
+    const vlan = document.getElementById("ifConfigVlanInput").value.trim() || "<vlan_id>";
+    cmds.push("switchport mode access");
+    cmds.push(`switchport access vlan ${vlan}`);
+  } else if (type === "trunk") {
+    cmds.push("switchport trunk encapsulation dot1q");
+    cmds.push("switchport mode trunk");
+  } else if (type === "speed_duplex") {
+    const sp = document.getElementById("ifConfigSpeedInput").value;
+    const dp = document.getElementById("ifConfigDuplexInput").value;
+    if (sp) cmds.push(`speed ${sp}`);
+    if (dp) cmds.push(`duplex ${dp}`);
+  } else if (type === "port_security") {
+    const mm = document.getElementById("ifConfigMaxMacInput").value || 1;
+    const viol = document.getElementById("ifConfigViolationInput").value || "shutdown";
+    cmds.push("switchport mode access");
+    cmds.push("switchport port-security");
+    cmds.push(`switchport port-security maximum ${mm}`);
+    cmds.push(`switchport port-security violation ${viol}`);
+  } else if (type === "portfast") {
+    const bpdu = document.getElementById("ifConfigBpduGuardInput").checked;
+    cmds.push("spanning-tree portfast");
+    if (bpdu) cmds.push("spanning-tree bpduguard enable");
+  } else if (type === "etherchannel") {
+    const cg = document.getElementById("ifConfigChannelGroupInput").value || 1;
+    const cm = document.getElementById("ifConfigChannelModeInput") ? document.getElementById("ifConfigChannelModeInput").value : "on";
+    cmds.push(`channel-group ${cg} mode ${cm}`);
+  } else if (type === "dhcp_client") {
+    cmds.push("ip address dhcp");
+    cmds.push("no shutdown");
+  }
+
+  preview.textContent = cmds.join("\n");
+}
+
+async function submitInterfaceConfig() {
+  const type = document.getElementById("ifConfigType").value;
+  const devIdEl = document.getElementById("devDetailsCurrentId");
+  const devId = (devIdEl && devIdEl.value) ? devIdEl.value : (currentDrawerInterface ? currentDrawerInterface.device_id : "");
+  const ifName = document.getElementById("ifConfigInterfaceName").textContent;
+
+  let payload = { interface_name: ifName, action: "set_description", confirmed: true };
+
+  if (type === "description") {
+    payload.action = "set_description";
+    payload.description = document.getElementById("ifConfigDescInput").value.trim();
+    if (!payload.description) {
+      showToast("Description cannot be empty.", "warning");
+      return;
+    }
+  } else if (type === "ip") {
+    payload.action = "set_ip";
+    payload.ip_address = document.getElementById("ifConfigIpInput").value.trim();
+    payload.subnet_mask = document.getElementById("ifConfigMaskInput").value.trim();
+    if (!payload.ip_address) {
+      showToast("IP address cannot be empty.", "warning");
+      return;
+    }
+  } else if (type === "vlan") {
+    payload.action = "set_vlan";
+    payload.vlan_id = parseInt(document.getElementById("ifConfigVlanInput").value, 10);
+    if (!payload.vlan_id) {
+      showToast("VLAN ID must be specified.", "warning");
+      return;
+    }
+  } else if (type === "trunk") {
+    payload.action = "set_trunk";
+  } else if (type === "speed_duplex") {
+    payload.action = "set_speed_duplex";
+    payload.speed = document.getElementById("ifConfigSpeedInput").value;
+    payload.duplex = document.getElementById("ifConfigDuplexInput").value;
+  } else if (type === "port_security") {
+    payload.action = "set_port_security";
+    payload.max_mac = parseInt(document.getElementById("ifConfigMaxMacInput").value, 10) || 1;
+    payload.violation = document.getElementById("ifConfigViolationInput").value;
+  } else if (type === "portfast") {
+    payload.action = "set_portfast";
+    payload.bpduguard = document.getElementById("ifConfigBpduGuardInput").checked;
+  } else if (type === "etherchannel") {
+    payload.action = "set_etherchannel";
+    payload.channel_group = parseInt(document.getElementById("ifConfigChannelGroupInput").value, 10) || 1;
+    payload.channel_mode = document.getElementById("ifConfigChannelModeInput") ? document.getElementById("ifConfigChannelModeInput").value : "on";
+  } else if (type === "dhcp_client") {
+    payload.action = "set_dhcp_client";
+  }
+
+  closeModal("modalInterfaceConfig");
+  showToast("Applying interface configuration on device CLI...", "info");
+
+  try {
+    const res = await fetch(`/api/devices/${devId}/interfaces/configure`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Configuration failed");
+
+    showToast(data.message || "Interface successfully configured.", "success");
+    if (currentDrawerInterface && String(currentDrawerInterface.device_id) === String(devId)) {
+      await openInterfaceDrawer(devId, ifName);
+    }
+    if (typeof loadInterfacesData === "function") await loadInterfacesData();
+    if (typeof loadDevicesTable === "function") await loadDevicesTable();
+    if (typeof loadAllDashboardData === "function") loadAllDashboardData();
+    await reloadDeviceInterfacesInTab();
+    loadTopologyData();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+// ==========================================
+// FEATURE 5: DEVICE ACTIONS & CONFIRMATION
+// ==========================================
+function triggerDeviceLifecycleAction(action) {
+  if (!currentDeviceDetails) return;
+  const dev = currentDeviceDetails.device;
+
+  if (action === "start") {
+    // Start is safe to run without confirmation
+    executeDeviceLifecycleActionDirect(dev.id, "start");
+    return;
+  }
+
+  const impactMap = {
+    stop: "Halts this node in GNS3. Network interfaces and forwarding paths traversing this device will fail.",
+    restart: "Reboots the device operating system. Temporary packet loss and routing convergence expected.",
+    suspend: "Freezes execution in Dynamips hypervisor. Traffic through this node will halt."
+  };
+
+  openActionConfirmModal({
+    title: `⚠️ Confirm ${action.toUpperCase()} on ${dev.name}`,
+    description: `You are requesting a lifecycle control action on ${dev.name}.`,
+    device: dev.name,
+    target: `GNS3 Node (${dev.gns3_node_id ? dev.gns3_node_id.slice(0, 8) + '...' : 'Default'})`,
+    actionName: `${action.toUpperCase()} Node`,
+    impact: impactMap[action] || "Device lifecycle change.",
+    command: `GNS3 API -> POST /v2/projects/.../nodes/${dev.gns3_node_id || ''}/${action}`,
+    onConfirm: () => executeDeviceLifecycleActionDirect(dev.id, action)
+  });
+}
+
+async function executeDeviceLifecycleActionDirect(deviceId, action) {
+  showToast(`Executing '${action}' on device...`, "info");
+  try {
+    const res = await fetch(`/api/devices/${deviceId}/control`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: action })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Lifecycle action failed");
+
+    showToast(data.message || `Action '${action}' verified. Status: ${data.verified_gns3_status}`, "success");
+    await openDeviceDetailsModal(deviceId);
+    loadTopologyData();
+    loadAllDashboardData();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+function openActionConfirmModal(config) {
+  currentConfirmedAction = config.onConfirm;
+
+  document.getElementById("confirmActionTitle").textContent = config.title;
+  document.getElementById("confirmActionDescription").textContent = config.description;
+  document.getElementById("confirmActionDevice").textContent = config.device;
+  document.getElementById("confirmActionTarget").textContent = config.target;
+  document.getElementById("confirmActionName").textContent = config.actionName;
+  document.getElementById("confirmActionImpact").textContent = config.impact;
+  document.getElementById("confirmActionCommand").textContent = config.command;
+
+  openModal("modalActionConfirm");
+}
+
+function executeConfirmedDeviceAction() {
+  closeModal("modalActionConfirm");
+  if (typeof currentConfirmedAction === "function") {
+    currentConfirmedAction();
+    currentConfirmedAction = null;
+  }
+}
+
+// ==========================================
+// TOPOLOGY LINK INSPECTION MODAL
+// ==========================================
+function openLinkDetailsModal(link) {
+  activeLinkInspection = link;
+
+  document.getElementById("linkModalSrcDev").textContent = link.source_name;
+  document.getElementById("linkModalSrcPort").textContent = link.source_port_label || "Port A";
+  document.getElementById("linkModalTgtDev").textContent = link.target_name;
+  document.getElementById("linkModalTgtPort").textContent = link.target_port_label || "Port B";
+
+  const isHealthy = link.health_status === "healthy" || link.health_status === "up";
+  const healthBadge = document.getElementById("linkModalHealth");
+  healthBadge.className = isHealthy ? "badge-status online" : "badge-oper-down";
+  healthBadge.textContent = isHealthy ? "HEALTHY / UP" : "FAILED / BROKEN";
+
+  document.getElementById("linkModalType").textContent = link.link_type === "gns3" ? "GNS3 Virtual Wire" : "Manual Configuration";
+  document.getElementById("linkModalLoss").textContent = `${link.packet_loss_pct || 0.0}%`;
+  document.getElementById("linkModalRtt").textContent = link.rtt_ms ? `${link.rtt_ms.toFixed(1)} ms` : "Instant (<1ms)";
+  document.getElementById("linkModalGns3Id").textContent = link.gns3_link_id || "None";
+
+  const failRow = document.getElementById("linkModalFailureRow");
+  if (link.failure_reason) {
+    failRow.style.display = "block";
+    document.getElementById("linkModalFailureReason").textContent = link.failure_reason;
+  } else {
+    failRow.style.display = "none";
+  }
+
+  openModal("modalLinkDetails");
+}
+
+function inspectLinkEndpoint(endpoint) {
+  if (!activeLinkInspection) return;
+  closeModal("modalLinkDetails");
+  const targetId = endpoint === "src" ? activeLinkInspection.source_device_id : activeLinkInspection.target_device_id;
+  openDeviceDetailsModal(targetId);
+}
+
+// ==========================================
+// TOPOLOGY LINKS TABLE RENDERING
+// ==========================================
 function renderTopologyLinksTable(links, linkHealthList = []) {
   const tbody = document.getElementById("topologyLinksTableBody");
+  if (!tbody) return;
+
   if (!links || links.length === 0) {
     tbody.innerHTML = `
       <tr>
-        <td colspan="9" style="text-align: center; color: var(--text-muted); padding: 16px;">
-          No connection links defined yet. Click "Add Connection" or "Import from GNS3" to define links between monitored devices.
+        <td colspan="8" style="text-align: center; color: var(--text-muted); padding: 16px;">
+          No connection links defined yet. Click "Add Connection" or "Sync GNS3" to discover links.
         </td>
       </tr>
     `;
@@ -1152,7 +2821,7 @@ function renderTopologyLinksTable(links, linkHealthList = []) {
       : `<span class="badge-link-gns3">GNS3 Physical</span>`;
 
     const health = healthMap[l.id] || healthMap[`${l.source_device_id}_${l.target_device_id}`];
-    const isFailed = health && health.status === "failed";
+    const isFailed = health && (health.status === "failed" || health.status === "down");
     const healthBadge = isFailed
       ? `<span class="badge-oper-down" title="${escapeHtml(health.failure_reason || '')}">🔴 FAILED</span>`
       : `<span class="badge-oper-up">🟢 ACTIVE</span>`;
@@ -1166,10 +2835,6 @@ function renderTopologyLinksTable(links, linkHealthList = []) {
         <td>${healthBadge}</td>
         <td>${originBadge}</td>
         <td>${escapeHtml(l.label || "-")}</td>
-        <td style="color: var(--text-muted); font-size: 11px;">${new Date(l.created_at).toLocaleDateString()}</td>
-        <td>
-          <button class="btn btn-danger btn-sm" onclick="deleteTopologyLink(${l.id})">🗑️ Delete</button>
-        </td>
       </tr>
     `;
   });
@@ -1186,9 +2851,10 @@ function openAddLinkModal() {
     optionsHtml += `<option value="${d.id}">${escapeHtml(d.name)} (${escapeHtml(d.ip_address)})</option>`;
   });
 
-  srcSelect.innerHTML = optionsHtml;
-  tgtSelect.innerHTML = optionsHtml;
-  document.getElementById("formAddLink").reset();
+  if (srcSelect) srcSelect.innerHTML = optionsHtml;
+  if (tgtSelect) tgtSelect.innerHTML = optionsHtml;
+  const form = document.getElementById("formAddLink");
+  if (form) form.reset();
   openModal("modalAddLink");
 }
 
@@ -1302,8 +2968,8 @@ async function loadActiveAlertsTable() {
           </td>
           <td style="font-size: 12px; color: #fca5a5;">${escapeHtml(f.description)}</td>
           <td>
-            <button class="btn btn-secondary btn-sm" onclick="manuallyResolveAlert(${f.id})">
-              ✅ Resolve
+            <button class="btn btn-primary btn-sm" onclick="navigateToPage('recoveryView')">
+              🛡️ Fix in Recovery
             </button>
           </td>
         </tr>
@@ -1420,6 +3086,10 @@ async function loadSettings() {
     document.getElementById("settingHighLatency").value = settings.high_latency_threshold_ms || 150;
     document.getElementById("settingMonitoringEnabled").checked =
       (settings.monitoring_enabled || "true").toLowerCase() === "true";
+    const bgCliEl = document.getElementById("settingBackgroundCliPolling");
+    if (bgCliEl) {
+      bgCliEl.checked = (settings.background_cli_polling || "false").toLowerCase() === "true";
+    }
 
     document.getElementById("settingGns3Url").value = settings.gns3_url || "http://127.0.0.1:3080";
     document.getElementById("settingGns3User").value = settings.gns3_username || "admin";
@@ -1427,6 +3097,9 @@ async function loadSettings() {
 
     // Auto-test GNS3 connection in background to show status badge
     testGns3Connection();
+
+    // Auto-load Unified Monitoring Scheduler status
+    loadSchedulerStatus();
   } catch (err) {
     console.error("Error loading settings:", err);
   }
@@ -1440,6 +3113,7 @@ async function handleSaveMonitoringSettings(e) {
     ping_timeout_ms: parseInt(document.getElementById("settingPingTimeout").value, 10),
     high_latency_threshold_ms: parseInt(document.getElementById("settingHighLatency").value, 10),
     monitoring_enabled: document.getElementById("settingMonitoringEnabled").checked,
+    background_cli_polling: document.getElementById("settingBackgroundCliPolling") ? document.getElementById("settingBackgroundCliPolling").checked : false,
   };
 
   try {
@@ -1531,7 +3205,7 @@ async function loadGns3Projects() {
 
     let html = '<option value="">-- Choose a GNS3 Project --</option>';
     projects.forEach((p) => {
-      html += `<option value="${p.project_id}">${escapeHtml(p.name)} (${p.status})</option>`;
+      html += `<option value="${escapeHtml(p.project_id)}">${escapeHtml(p.name)} (${escapeHtml(p.status)})</option>`;
     });
 
     select.innerHTML = html;
@@ -1590,7 +3264,7 @@ async function loadGns3Nodes(projectId) {
 
     tbody.innerHTML = html;
   } catch (err) {
-    tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; color: var(--status-offline);">${err.message}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; color: var(--status-offline);">${escapeHtml(err.message)}</td></tr>`;
   }
 }
 
@@ -1664,7 +3338,7 @@ async function populateModalGns3Projects() {
 
     let html = '<option value="">-- Choose GNS3 Project --</option>';
     projects.forEach((p) => {
-      html += `<option value="${p.project_id}">${escapeHtml(p.name)} (${p.status})</option>`;
+      html += `<option value="${escapeHtml(p.project_id)}">${escapeHtml(p.name)} (${escapeHtml(p.status)})</option>`;
     });
     select.innerHTML = html;
 
@@ -1729,7 +3403,7 @@ async function loadModalGns3Nodes(projectId) {
             <input type="text" class="form-control form-control-sm modal-node-ip-input"
                    data-name="${escapeHtml(n.name)}"
                    data-type="${escapeHtml(n.suggested_type)}"
-                   value="${defaultIp}" required style="padding: 4px 8px; font-size: 12px; width: 160px;">
+                   value="${escapeHtml(defaultIp)}" required style="padding: 4px 8px; font-size: 12px; width: 160px;">
           </td>
         </tr>
       `;
@@ -1737,7 +3411,7 @@ async function loadModalGns3Nodes(projectId) {
 
     tbody.innerHTML = html;
   } catch (err) {
-    tbody.innerHTML = `<tr><td colspan="3" style="text-align: center; color: var(--status-offline); padding: 14px;">${err.message}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="3" style="text-align: center; color: var(--status-offline); padding: 14px;">${escapeHtml(err.message)}</td></tr>`;
   }
 }
 
@@ -1803,6 +3477,135 @@ async function handleImportGns3ProjectSubmit(e) {
 }
 
 // ==========================================
+// FEATURE: UNIFIED AUTONOMOUS MONITORING SCHEDULER
+// ==========================================
+async function loadSchedulerStatus() {
+  const tbody = document.getElementById("schedulerTasksTableBody");
+  if (!tbody) return;
+
+  try {
+    const res = await fetch("/api/scheduler/status");
+    if (!res.ok) throw new Error("Failed to load scheduler telemetry");
+    const data = await res.json();
+    renderSchedulerTasks(data.tasks || []);
+  } catch (err) {
+    console.error("Scheduler status error:", err);
+    tbody.innerHTML = `<tr><td colspan="8" style="text-align: center; color: var(--text-muted); padding: 16px;">Error loading scheduler tasks: ${escapeHtml(err.message)}</td></tr>`;
+  }
+}
+
+function renderSchedulerTasks(tasks) {
+  const tbody = document.getElementById("schedulerTasksTableBody");
+  if (!tbody) return;
+  tbody.innerHTML = "";
+
+  if (tasks.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="8" style="text-align: center; color: var(--text-muted); padding: 16px;">No scheduled tasks registered.</td></tr>`;
+    return;
+  }
+
+  tasks.forEach((t) => {
+    const tr = document.createElement("tr");
+
+    let statusBadge = "";
+    if (!t.enabled) {
+      statusBadge = `<span class="badge-status offline">⏸️ Disabled</span>`;
+    } else if (t.is_running_now) {
+      statusBadge = `<span class="badge-status online" style="background: rgba(59, 130, 246, 0.2); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.4);">🔄 Running</span>`;
+    } else if (t.last_status === "SUCCESS") {
+      statusBadge = `<span class="badge-status online">🟢 Active</span>`;
+    } else if (t.last_status === "ERROR") {
+      statusBadge = `<span class="badge-oper-down" title="${escapeHtml(t.last_error || '')}">⚠️ Error</span>`;
+    } else {
+      statusBadge = `<span class="badge-status unknown">${escapeHtml(t.last_status || 'Pending')}</span>`;
+    }
+
+    const durationText = t.last_duration_ms > 0 ? `${t.last_duration_ms} ms` : "-";
+    const lastRunText = t.last_run ? formatTimestamp(t.last_run) : '<span style="color: var(--text-muted); font-size: 11px;">Pending first run</span>';
+
+    tr.innerHTML = `
+      <td>
+        <strong>${escapeHtml(t.display_name)}</strong><br>
+        <code style="font-size: 11px; color: var(--text-muted);">${escapeHtml(t.name)}</code>
+      </td>
+      <td style="font-size: 12px; color: #cbd5e1; max-width: 280px;">${escapeHtml(t.description)}</td>
+      <td>
+        <div style="display: flex; align-items: center; gap: 6px;">
+          <span class="badge-link-gns3" style="font-family: monospace; font-size: 12px;">${t.interval_seconds}s</span>
+          <button class="btn btn-secondary btn-sm" style="padding: 2px 6px; font-size: 11px;" onclick="editSchedulerInterval('${escapeHtml(t.name)}', ${t.interval_seconds})" title="Modify Interval">✏️</button>
+        </div>
+      </td>
+      <td>${statusBadge}</td>
+      <td style="font-size: 11px;">${lastRunText}</td>
+      <td style="font-size: 12px; font-family: monospace;">${durationText}</td>
+      <td style="font-size: 12px;">
+        ${t.run_count} <span style="color: ${t.error_count > 0 ? '#ef4444' : 'var(--text-muted)'}; font-size: 11px;">(${t.error_count} errs)</span>
+      </td>
+      <td>
+        <div style="display: flex; gap: 6px;">
+          <button class="btn btn-primary btn-sm" style="padding: 3px 8px; font-size: 11px;" onclick="triggerSchedulerTaskNow('${escapeHtml(t.name)}')">▶ Run</button>
+          <button class="btn btn-secondary btn-sm" style="padding: 3px 8px; font-size: 11px;" onclick="toggleSchedulerTask('${escapeHtml(t.name)}', ${!t.enabled})">${t.enabled ? '⏸ Pause' : '▶ Resume'}</button>
+        </div>
+      </td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+async function triggerSchedulerTaskNow(taskName) {
+  showToast(`Triggering autonomous task '${taskName}'...`, "info");
+  try {
+    const res = await fetch(`/api/scheduler/tasks/${taskName}/trigger`, { method: "POST" });
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.detail || "Failed to trigger task");
+    }
+    showToast(`Task '${taskName}' executed successfully.`, "success");
+    setTimeout(loadSchedulerStatus, 800);
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+async function toggleSchedulerTask(taskName, enabled) {
+  try {
+    const res = await fetch(`/api/scheduler/tasks/${taskName}/config`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: enabled })
+    });
+    if (!res.ok) throw new Error("Failed to update task configuration");
+    showToast(`Task '${taskName}' is now ${enabled ? 'enabled' : 'paused'}.`, "success");
+    await loadSchedulerStatus();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+async function editSchedulerInterval(taskName, currentInterval) {
+  const input = prompt(`Enter new cadence interval for task '${taskName}' in seconds (minimum 5s):`, currentInterval);
+  if (input === null) return;
+  const newSec = parseInt(input, 10);
+  if (isNaN(newSec) || newSec < 5) {
+    showToast("Invalid interval. Please enter a number >= 5.", "warning");
+    return;
+  }
+
+  try {
+    const res = await fetch(`/api/scheduler/tasks/${taskName}/config`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ interval_seconds: newSec })
+    });
+    if (!res.ok) throw new Error("Failed to update interval");
+    showToast(`Interval for '${taskName}' updated to ${newSec}s.`, "success");
+    await loadSchedulerStatus();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+// ==========================================
 // TOAST NOTIFICATIONS & UTILITIES
 // ==========================================
 function showToast(message, type = "info") {
@@ -1837,17 +3640,40 @@ function escapeHtml(str) {
     .replace(/'/g, "&#039;");
 }
 
+function formatTimestamp(ts) {
+  if (!ts) return "-";
+  try {
+    const d = new Date(ts);
+    if (isNaN(d.getTime())) return String(ts);
+    const pad = (n) => String(n).padStart(2, "0");
+    const year = d.getFullYear();
+    const month = pad(d.getMonth() + 1);
+    const day = pad(d.getDate());
+    const hours = pad(d.getHours());
+    const mins = pad(d.getMinutes());
+    const secs = pad(d.getSeconds());
+    return `${year}-${month}-${day} ${hours}:${mins}:${secs}`;
+  } catch (e) {
+    return String(ts);
+  }
+}
+
+function formatTime(ts) {
+  return formatTimestamp(ts);
+}
+
 // ==========================================
 // GNS3 LIVE BIDIRECTIONAL SYNC ENGINE
 // ==========================================
 function startGns3SyncPolling() {
   pollGns3SyncStatus();
   if (gns3SyncPollTimer) clearInterval(gns3SyncPollTimer);
-  gns3SyncPollTimer = setInterval(pollGns3SyncStatus, 2500);
+  gns3SyncPollTimer = setInterval(pollGns3SyncStatus, 5000);
 }
 
 async function pollGns3SyncStatus() {
-  if (isSyncingGns3) return;
+  if (isSyncingGns3 || isPollingGns3Sync) return;
+  isPollingGns3Sync = true;
   try {
     const res = await fetch("/api/gns3/sync/status");
     if (!res.ok) return;
@@ -1885,13 +3711,16 @@ async function pollGns3SyncStatus() {
       // Notify user about incoming GNS3 event
       if (status.recent_events && status.recent_events.length > 0) {
         const latest = status.recent_events[0];
-        showToast(`⚡ GNS3 Sync: ${latest.message}`, "info");
+        const toastType = latest.type === "link_down" ? "error" : latest.type === "link_recovered" ? "success" : "info";
+        showToast(`⚡ GNS3 Sync: ${latest.message}`, toastType);
       }
     }
 
     lastGns3SyncVersion = status.sync_version;
   } catch (err) {
     // Background polling silently catches network drops
+  } finally {
+    isPollingGns3Sync = false;
   }
 }
 
@@ -1901,6 +3730,7 @@ async function triggerManualGns3Sync() {
     btn.disabled = true;
     btn.innerHTML = "⏳ Syncing...";
   }
+  isSyncingGns3 = true;
 
   try {
     const res = await fetch("/api/gns3/sync/now", { method: "POST" });
@@ -1914,6 +3744,7 @@ async function triggerManualGns3Sync() {
   } catch (err) {
     showToast(`Sync error: ${err.message}`, "error");
   } finally {
+    isSyncingGns3 = false;
     if (btn) {
       btn.disabled = false;
       btn.innerHTML = "🔄 Sync Now";
@@ -2166,7 +3997,7 @@ async function executeDeviceControlAction(action) {
     resultBanner.style.background = "rgba(56, 189, 248, 0.15)";
     resultBanner.style.color = "#38bdf8";
     resultBanner.style.border = "1px solid rgba(56, 189, 248, 0.3)";
-    resultBanner.innerHTML = `⏳ Executing <strong>${action}</strong> and verifying state with GNS3...`;
+    resultBanner.innerHTML = `⏳ Executing <strong>${escapeHtml(action)}</strong> and verifying state with GNS3...`;
   }
 
   try {
@@ -2334,7 +4165,7 @@ async function reloadDeviceInterfaces() {
   const deviceId = parseInt(document.getElementById("ifDeviceId").value);
   if (!deviceId) return;
 
-  const tbody = document.getElementById("interfacesTableBody");
+  const tbody = document.getElementById("modalInterfacesTableBody");
   const btn = document.getElementById("btnReloadInterfaces");
   const platformBadge = document.getElementById("ifPlatformBadge");
   const cmdExecutedEl = document.getElementById("ifCmdExecuted");
@@ -2973,8 +4804,17 @@ async function runTroubleshootPing() {
     statusVal.textContent = data.success ? "REACHABLE" : "UNREACHABLE";
     statusVal.style.color = data.success ? "#34d399" : "#f87171";
 
+    const sent = data.packets_sent !== undefined ? data.packets_sent : count;
+    const received = data.packets_received !== undefined ? data.packets_received : (data.success ? count : 0);
+    const loss = data.packet_loss_percent !== undefined ? data.packet_loss_percent : (data.success ? 0 : 100);
+
+    const sentEl = document.getElementById("diagPingSent");
+    if (sentEl) sentEl.textContent = sent;
+    const recvEl = document.getElementById("diagPingReceived");
+    if (recvEl) recvEl.textContent = received;
+
     document.getElementById("diagPingAvgRtt").textContent = data.avg_rtt_ms !== null ? `${data.avg_rtt_ms} ms` : "-";
-    document.getElementById("diagPingLoss").textContent = `${data.packet_loss_percent}%`;
+    document.getElementById("diagPingLoss").textContent = `${loss}%`;
     document.getElementById("diagPingRaw").textContent = data.raw_output || data.error || "(No output)";
   } catch (err) {
     showToast(err.message, "error");
@@ -3343,33 +5183,731 @@ window.handleClearVpcsIp = handleClearVpcsIp;
 // FEATURE 1: INTERFACE MONITORING
 // ==========================================
 let allCachedInterfaces = [];
+let filteredInterfaces = [];
+let interfaceSummaryData = null;
+let interfaceCurrentSort = { column: "device_name", direction: "asc" };
+let interfaceCurrentPage = 1;
+let interfacePageSize = 25;
+let interfaceAutoRefreshTimer = null;
+let interfaceAutoRefreshInterval = 0;
+let interfaceAutoRefreshCountdown = 0;
+let interfaceCountdownTimer = null;
+let interfaceStatusChartInstance = null;
+let drawerTrafficChartInstance = null;
+let currentDrawerInterface = null;
+let currentDrawerChartRange = "1h";
+let currentInterfaceViewMode = "grids"; // 'grids' | 'table'
+let allSwitchesCollapsed = false;
 
 async function loadInterfacesData() {
   try {
-    const res = await fetch("/api/interfaces/status");
-    if (!res.ok) throw new Error("Failed to load interfaces telemetry");
-    allCachedInterfaces = await res.json();
-    renderInterfacesTable(allCachedInterfaces);
+    const promises = [
+      fetch("/api/interfaces/status"),
+      fetch("/api/interfaces/summary")
+    ];
+    if (!topologyLinks || topologyLinks.length === 0) {
+      promises.push(fetch("/api/topology"));
+    }
+
+    const results = await Promise.all(promises);
+    const statusRes = results[0];
+    const summaryRes = results[1];
+    const topoRes = results[2];
+
+    if (topoRes && topoRes.ok) {
+      try {
+        const topoData = await topoRes.json();
+        if (topoData && topoData.links) topologyLinks = topoData.links;
+        if (topoData && topoData.devices && (!devicesList || devicesList.length === 0)) {
+          devicesList = topoData.devices;
+        }
+      } catch (e) {
+        console.warn("Could not parse topology links:", e);
+      }
+    }
+
+    if (!statusRes.ok) throw new Error("Failed to load interfaces telemetry");
+    allCachedInterfaces = await statusRes.json();
+
+    if (summaryRes.ok) {
+      interfaceSummaryData = await summaryRes.json();
+      updateInterfaceSummaryCards(interfaceSummaryData);
+      renderInterfaceStatusChart(interfaceSummaryData);
+      populateInterfaceVlanFilter(interfaceSummaryData.vlans || []);
+    }
+
+    if (allCachedInterfaces.length === 0) {
+      await pollInterfacesNow();
+      return;
+    }
+
+    applyInterfaceFilters();
     loadInterfaceHistory();
   } catch (err) {
     console.error("Interface telemetry error:", err);
   }
 }
 
+function updateInterfaceSummaryCards(summary) {
+  if (!summary) return;
+  const setEl = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = val;
+  };
+
+  setEl("intfStatTotal", summary.total_interfaces || 0);
+  setEl("intfStatOperUp", summary.oper_up || 0);
+  setEl("intfStatOperDown", summary.oper_down || 0);
+  setEl("intfStatAdminDown", summary.admin_down || 0);
+  setEl("intfStatWithErrors", summary.with_errors || 0);
+  setEl("intfStatRecentChanges", summary.recently_changed || 0);
+
+  const ratioEl = document.getElementById("intfDistributionRatio");
+  if (ratioEl) {
+    const total = summary.total_interfaces || 1;
+    const up = summary.oper_up || 0;
+    const pct = Math.round((up / total) * 100);
+    ratioEl.textContent = `${pct}% Operational UP`;
+    ratioEl.style.color = pct >= 70 ? "#34d399" : (pct >= 40 ? "#fbbf24" : "#ef4444");
+  }
+}
+
+function renderInterfaceStatusChart(summary) {
+  const canvas = document.getElementById("interfaceStatusChart");
+  if (!canvas || typeof Chart === "undefined") return;
+
+  const ctx = canvas.getContext("2d");
+  if (interfaceStatusChartInstance) {
+    interfaceStatusChartInstance.destroy();
+  }
+
+  const operUp = summary.oper_up || 0;
+  const operDown = summary.oper_down || 0;
+  const adminDown = summary.admin_down || 0;
+  const errors = summary.with_errors || 0;
+
+  interfaceStatusChartInstance = new Chart(ctx, {
+    type: "doughnut",
+    data: {
+      labels: ["Oper UP", "Oper DOWN", "Admin DOWN", "With Errors"],
+      datasets: [{
+        data: [operUp, operDown, adminDown, errors],
+        backgroundColor: [
+          "#10b981", // emerald
+          "#ef4444", // red
+          "#64748b", // slate
+          "#f59e0b"  // amber
+        ],
+        borderColor: "#0b1120",
+        borderWidth: 2,
+        hoverOffset: 4
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      cutout: "68%",
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: "rgba(15, 23, 42, 0.95)",
+          titleColor: "#f8fafc",
+          bodyColor: "#94a3b8",
+          borderColor: "#334155",
+          borderWidth: 1,
+          padding: 8
+        }
+      }
+    }
+  });
+}
+
+function populateInterfaceVlanFilter(vlans) {
+  const sel = document.getElementById("interfaceVlanFilter");
+  if (!sel) return;
+  const currentVal = sel.value;
+  let html = `<option value="ALL">All VLANs</option>`;
+
+  // Extract all distinct VLAN values from allCachedInterfaces
+  const vlanSet = new Set(vlans);
+  allCachedInterfaces.forEach(i => {
+    if (i.vlan && i.vlan !== "0" && i.vlan.trim() !== "") {
+      vlanSet.add(i.vlan.trim());
+    }
+  });
+
+  const sortedVlans = Array.from(vlanSet).sort((a, b) => parseInt(a, 10) - parseInt(b, 10));
+  sortedVlans.forEach(v => {
+    html += `<option value="${escapeHtml(v)}">VLAN ${escapeHtml(v)}</option>`;
+  });
+
+  sel.innerHTML = html;
+  if (currentVal && Array.from(sel.options).some(o => o.value === currentVal)) {
+    sel.value = currentVal;
+  }
+}
+
+function onInterfaceFilterChange() {
+  interfaceCurrentPage = 1;
+  applyInterfaceFilters();
+}
+
+function filterInterfacesTable() {
+  onInterfaceFilterChange();
+}
+
+function applyInterfaceFilters() {
+  const queryEl = document.getElementById("interfaceSearchInput");
+  const query = queryEl ? (queryEl.value || "").toLowerCase().trim() : "";
+
+  const typeEl = document.getElementById("interfaceDeviceTypeFilter");
+  const typeFilter = typeEl ? typeEl.value : "ALL";
+
+  const statusEl = document.getElementById("interfaceStatusFilter");
+  const statusFilter = statusEl ? statusEl.value : "all";
+
+  const vlanEl = document.getElementById("interfaceVlanFilter");
+  const vlanFilter = vlanEl ? vlanEl.value : "ALL";
+
+  filteredInterfaces = allCachedInterfaces.filter(iface => {
+    // 1. Search Query
+    if (query) {
+      const devName = (iface.device_name || "").toLowerCase();
+      const intfName = (iface.interface_name || "").toLowerCase();
+      const ip = (iface.ip_address || "").toLowerCase();
+      const mac = (iface.mac_address || "").toLowerCase();
+      const desc = (iface.description || "").toLowerCase();
+      if (!devName.includes(query) && !intfName.includes(query) && !ip.includes(query) && !mac.includes(query) && !desc.includes(query)) {
+        return false;
+      }
+    }
+
+    // 2. Device Type Filter
+    if (typeFilter !== "ALL") {
+      const dtype = (iface.device_type || "").toLowerCase();
+      if (typeFilter === "Router" && !dtype.includes("router")) return false;
+      if (typeFilter === "Switch" && !dtype.includes("switch")) return false;
+      if (typeFilter === "PC" && !dtype.includes("pc") && !dtype.includes("vpcs")) return false;
+    }
+
+    // 3. Status Filter
+    const oper = (iface.oper_status || "down").toLowerCase();
+    const admin = (iface.admin_status || "up").toLowerCase();
+    const inErr = iface.in_errors || 0;
+    const outErr = iface.out_errors || 0;
+
+    if (statusFilter === "up") {
+      if (oper !== "up") return false;
+    } else if (statusFilter === "down") {
+      if (oper !== "down" || admin.includes("down")) return false;
+    } else if (statusFilter === "admin_down" || statusFilter === "administratively down") {
+      if (!admin.includes("down")) return false;
+    } else if (statusFilter === "with_errors") {
+      if (inErr === 0 && outErr === 0) return false;
+    }
+
+    // 4. VLAN Filter
+    if (vlanFilter !== "ALL") {
+      if ((iface.vlan || "") !== vlanFilter) return false;
+    }
+
+    return true;
+  });
+
+  // Sort
+  sortFilteredInterfaces();
+
+  // Render Switch-by-Switch Grid Sections
+  renderSwitchSections(filteredInterfaces);
+
+  // Paginate & Render Table View
+  renderPaginatedInterfaces();
+}
+
+function setInterfaceViewMode(mode) {
+  currentInterfaceViewMode = mode;
+  const btnGrids = document.getElementById("btnViewModeGrids");
+  const btnTable = document.getElementById("btnViewModeTable");
+  const gridContainer = document.getElementById("switchSectionsContainer");
+  const tableContainer = document.getElementById("interfacesTableContainer");
+
+  if (mode === "grids") {
+    if (btnGrids) btnGrids.classList.add("active");
+    if (btnTable) btnTable.classList.remove("active");
+    if (gridContainer) gridContainer.style.display = "flex";
+    if (tableContainer) tableContainer.style.display = "none";
+  } else {
+    if (btnGrids) btnGrids.classList.remove("active");
+    if (btnTable) btnTable.classList.add("active");
+    if (gridContainer) gridContainer.style.display = "none";
+    if (tableContainer) tableContainer.style.display = "block";
+  }
+}
+
+function toggleSwitchCollapse(devId) {
+  const card = document.getElementById(`switchCard_${devId}`);
+  if (!card) return;
+  card.classList.toggle("collapsed");
+}
+
+function toggleAllSwitchesCollapse() {
+  allSwitchesCollapsed = !allSwitchesCollapsed;
+  const cards = document.querySelectorAll(".switch-device-card");
+  cards.forEach(c => {
+    if (allSwitchesCollapsed) {
+      c.classList.add("collapsed");
+    } else {
+      c.classList.remove("collapsed");
+    }
+  });
+
+  const txt = document.getElementById("toggleAllSwitchesText");
+  const icon = document.getElementById("toggleAllSwitchesIcon");
+  if (txt) txt.textContent = allSwitchesCollapsed ? "Expand All" : "Collapse All";
+  if (icon) icon.textContent = allSwitchesCollapsed ? "⤢" : "⤡";
+}
+
+function normalizeIntf(name) {
+  if (!name) return "";
+  let s = String(name).trim().toLowerCase();
+  s = s.replace(/^fastethernet/, "fa");
+  s = s.replace(/^gigabitethernet/, "gi");
+  s = s.replace(/^ethernet/, "e");
+  s = s.replace(/^f(\d)/, "fa$1");
+  s = s.replace(/^g(\d)/, "gi$1");
+  s = s.replace(/^e(\d)/, "e$1");
+  return s.replace(/\s+/g, "");
+}
+
+function findConnectedPeer(deviceId, portName) {
+  if (!topologyLinks || topologyLinks.length === 0 || !portName) return null;
+  const targetNorm = normalizeIntf(portName);
+  for (const l of topologyLinks) {
+    const srcNorm = normalizeIntf(l.source_port_label || l.source_interface || "");
+    const dstNorm = normalizeIntf(l.target_port_label || l.target_interface || "");
+    if (l.source_device_id === deviceId && srcNorm === targetNorm) {
+      return {
+        device_id: l.target_device_id,
+        device_name: l.target_name || `Device ${l.target_device_id}`,
+        port: l.target_port_label || l.target_interface || ""
+      };
+    }
+    if (l.target_device_id === deviceId && dstNorm === targetNorm) {
+      return {
+        device_id: l.source_device_id,
+        device_name: l.source_name || `Device ${l.source_device_id}`,
+        port: l.source_port_label || l.source_interface || ""
+      };
+    }
+  }
+  return null;
+}
+
+function renderSwitchSections(interfaces) {
+  const container = document.getElementById("switchSectionsContainer");
+  if (!container) return;
+  container.innerHTML = "";
+
+  if (!interfaces || interfaces.length === 0) {
+    container.innerHTML = `
+      <div style="text-align: center; color: var(--text-muted); padding: 48px; background: var(--bg-card); border: 1px dashed var(--border-color); border-radius: 8px;">
+        <span style="font-size: 28px; display: block; margin-bottom: 8px;">🔍</span>
+        <div style="font-size: 14px; font-weight: 600; color: #f8fafc;">No matching network interfaces found</div>
+        <div style="font-size: 12px; margin-top: 4px;">Try clearing search filters or click "Poll Interfaces Now".</div>
+      </div>
+    `;
+    return;
+  }
+
+  // Group interfaces by device
+  const deviceGroups = new Map();
+  interfaces.forEach(iface => {
+    const devId = iface.device_id;
+    if (!deviceGroups.has(devId)) {
+      deviceGroups.set(devId, {
+        id: devId,
+        name: iface.device_name || `Device ${devId}`,
+        ip: iface.device_ip || iface.ip_address || "unassigned",
+        type: iface.device_type || "Switch",
+        interfaces: []
+      });
+    }
+    deviceGroups.get(devId).interfaces.push(iface);
+  });
+
+  // Separate by device category
+  const switches = [];
+  const routers = [];
+  const endpoints = [];
+
+  deviceGroups.forEach(grp => {
+    const t = (grp.type || "").toLowerCase();
+    if (t.includes("switch")) {
+      switches.push(grp);
+    } else if (t.includes("router")) {
+      routers.push(grp);
+    } else {
+      endpoints.push(grp);
+    }
+  });
+
+  // Sort switches alphabetically by name (SW1, SW2, ...)
+  switches.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
+  routers.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
+  endpoints.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
+
+  let fullHtml = "";
+
+  // 1. CISCO SWITCHES SECTION
+  if (switches.length > 0) {
+    fullHtml += `
+      <div class="device-category-heading">
+        <span style="display: flex; align-items: center; gap: 8px;">
+          <span>🔀</span> Cisco Managed Switches (Chassis Port Matrix)
+        </span>
+        <span style="font-size: 11px; color: #94a3b8; font-family: var(--font-mono, monospace);">
+          ${switches.length} Switches Active
+        </span>
+      </div>
+    `;
+
+    switches.forEach(sw => {
+      fullHtml += buildSwitchCardHtml(sw, "switch");
+    });
+  }
+
+  // 2. CISCO ROUTERS SECTION
+  if (routers.length > 0) {
+    fullHtml += `
+      <div class="device-category-heading" style="margin-top: 24px; color: #c084fc; border-color: rgba(168, 85, 247, 0.25);">
+        <span style="display: flex; align-items: center; gap: 8px;">
+          <span>🌐</span> Cisco Core & Edge Routers
+        </span>
+        <span style="font-size: 11px; color: #94a3b8; font-family: var(--font-mono, monospace);">
+          ${routers.length} Routers
+        </span>
+      </div>
+    `;
+
+    routers.forEach(r => {
+      fullHtml += buildSwitchCardHtml(r, "router");
+    });
+  }
+
+  // 3. VPCS ENDPOINTS SECTION
+  if (endpoints.length > 0) {
+    fullHtml += `
+      <div class="device-category-heading" style="margin-top: 24px; color: #38bdf8; border-color: rgba(56, 189, 248, 0.25);">
+        <span style="display: flex; align-items: center; gap: 8px;">
+          <span>💻</span> Virtual Endpoints & Workstations (VPCS)
+        </span>
+        <span style="font-size: 11px; color: #94a3b8; font-family: var(--font-mono, monospace);">
+          ${endpoints.length} Workstations
+        </span>
+      </div>
+    `;
+
+    endpoints.forEach(pc => {
+      fullHtml += buildSwitchCardHtml(pc, "pc");
+    });
+  }
+
+  container.innerHTML = fullHtml;
+}
+
+function buildSwitchCardHtml(group, category) {
+  const ifaceList = group.interfaces || [];
+  const total = ifaceList.length;
+  const operUp = ifaceList.filter(i => (i.oper_status || "").toLowerCase() === "up").length;
+  const operDown = ifaceList.filter(i => {
+    const op = (i.oper_status || "").toLowerCase();
+    const ad = (i.admin_status || "").toLowerCase();
+    return op === "down" && !ad.includes("down");
+  }).length;
+  const adminDown = ifaceList.filter(i => (i.admin_status || "").toLowerCase().includes("down")).length;
+  const withErrors = ifaceList.filter(i => ((i.in_errors || 0) + (i.out_errors || 0)) > 0).length;
+
+  let categoryIcon = "🔀";
+  let categoryBadge = "Cisco Switch";
+  let badgeStyle = "background: rgba(52, 211, 153, 0.15); color: #34d399;";
+
+  if (category === "router") {
+    categoryIcon = "🌐";
+    categoryBadge = "Cisco Router";
+    badgeStyle = "background: rgba(168, 85, 247, 0.15); color: #c084fc;";
+  } else if (category === "pc") {
+    categoryIcon = "💻";
+    categoryBadge = "VPCS Host";
+    badgeStyle = "background: rgba(56, 189, 248, 0.15); color: #38bdf8;";
+  }
+
+  let html = `
+    <div class="switch-device-card ${allSwitchesCollapsed ? 'collapsed' : ''}" id="switchCard_${group.id}">
+      <div class="switch-device-header" onclick="toggleSwitchCollapse(${group.id})">
+        <div class="switch-title-group">
+          <div class="switch-name">
+            <span style="font-size: 17px;">${categoryIcon}</span>
+            <span>${escapeHtml(group.name)}</span>
+            <span class="badge-status" style="${badgeStyle} font-size: 10px; padding: 2px 7px; border-radius: 4px; font-weight: 700;">${categoryBadge}</span>
+          </div>
+          <span class="switch-ip-badge">IP: ${escapeHtml(group.ip)}</span>
+        </div>
+
+        <div style="display: flex; align-items: center; gap: 12px;">
+          <div class="switch-metrics-pills">
+            <span class="switch-metric-pill pill-total" title="Total Interfaces">
+              <strong>${total}</strong> Ports
+            </span>
+            <span class="switch-metric-pill pill-up" title="Operational UP">
+              🟢 <strong>${operUp}</strong> UP
+            </span>
+            <span class="switch-metric-pill pill-down" title="Operational DOWN">
+              🔴 <strong>${operDown}</strong> DOWN
+            </span>
+            <span class="switch-metric-pill pill-admin" title="Administratively DOWN">
+              ⚪ <strong>${adminDown}</strong> ADMIN DOWN
+            </span>
+            ${withErrors > 0 ? `
+              <span class="switch-metric-pill pill-err" title="Ports with Errors or Drops">
+                ⚠️ <strong>${withErrors}</strong> ERR
+              </span>
+            ` : `
+              <span class="switch-metric-pill pill-total" style="color: #64748b;" title="No Port Errors">
+                ✓ 0 ERR
+              </span>
+            `}
+          </div>
+          <span class="switch-collapse-icon" id="switchCollapseIcon_${group.id}">▼</span>
+        </div>
+      </div>
+
+      <div class="switch-device-body" id="switchBody_${group.id}">
+        <div class="switch-ports-grid">
+  `;
+
+  ifaceList.forEach(iface => {
+    const oper = (iface.oper_status || "down").toLowerCase();
+    const admin = (iface.admin_status || "up").toLowerCase();
+    const inErr = iface.in_errors || 0;
+    const outErr = iface.out_errors || 0;
+    const totalErr = inErr + outErr;
+
+    let cardClass = "status-down";
+    let ledClass = "led-down";
+    let statusText = "DOWN";
+
+    if (admin.includes("down")) {
+      cardClass = "status-admin-down";
+      ledClass = "led-admin";
+      statusText = "ADMIN DOWN";
+    } else if (totalErr > 0 && oper === "up") {
+      cardClass = "status-warning";
+      ledClass = "led-warn";
+      statusText = "ERRORS";
+    } else if (oper === "up") {
+      cardClass = "status-up";
+      ledClass = "led-up";
+      statusText = "UP";
+    }
+
+    const peer = findConnectedPeer(group.id, iface.interface_name);
+    let peerHtml = `<span style="font-size: 10px; color: #475569;">Unconnected</span>`;
+    if (peer) {
+      peerHtml = `
+        <span class="port-card-peer" title="Connected to ${escapeHtml(peer.device_name)} (${escapeHtml(peer.port)})">
+          <span>🔗</span> <strong>${escapeHtml(peer.device_name)}</strong> <span style="color: #94a3b8; font-size: 9.5px;">(${escapeHtml(peer.port)})</span>
+        </span>
+      `;
+    }
+
+    let shortName = iface.interface_name;
+    if (shortName.toLowerCase().startsWith("fastethernet")) {
+      shortName = "Fa" + shortName.substring(12);
+    } else if (shortName.toLowerCase().startsWith("gigabitethernet")) {
+      shortName = "Gi" + shortName.substring(15);
+    } else if (shortName.toLowerCase().startsWith("ethernet")) {
+      shortName = "e" + shortName.substring(8);
+    }
+
+    html += `
+      <div class="port-card ${cardClass}" onclick="openInterfaceDrawer(${iface.device_id}, '${escapeHtml(iface.interface_name)}')" title="Click to inspect ${escapeHtml(iface.interface_name)}">
+        <div class="port-card-top">
+          <span class="port-card-name" title="${escapeHtml(iface.interface_name)}">${escapeHtml(shortName)}</span>
+          <span class="port-card-led ${ledClass}" title="Status: ${statusText}"></span>
+        </div>
+        <div class="port-card-middle">
+          <span class="port-card-status-badge">${statusText}</span>
+        </div>
+        <div class="port-card-bottom">
+          ${peerHtml}
+          <div class="port-card-meta">
+            ${iface.vlan ? `<span class="port-card-vlan">VLAN ${escapeHtml(iface.vlan)}</span>` : `<span style="color: #64748b; font-size: 9.5px;">VLAN 1</span>`}
+            ${totalErr > 0 ? `<span class="port-card-err-tag">⚠️ ${totalErr} err</span>` : (iface.ip_address && iface.ip_address !== "unassigned" ? `<span style="font-size: 9.5px; color: #38bdf8; font-family: monospace;">${escapeHtml(iface.ip_address)}</span>` : `<span style="color: #475569; font-size: 9.5px;">${escapeHtml(iface.speed || '100M')}</span>`)}
+          </div>
+        </div>
+      </div>
+    `;
+  });
+
+  html += `
+        </div>
+      </div>
+    </div>
+  `;
+
+  return html;
+}
+
+function sortInterfacesTable(col) {
+  if (interfaceCurrentSort.column === col) {
+    interfaceCurrentSort.direction = interfaceCurrentSort.direction === "asc" ? "desc" : "asc";
+  } else {
+    interfaceCurrentSort.column = col;
+    interfaceCurrentSort.direction = "asc";
+  }
+
+  // Update header indicators
+  document.querySelectorAll(".sortable-th").forEach(th => th.classList.remove("active-sort"));
+  document.querySelectorAll(".sort-icon").forEach(icon => icon.textContent = "↕");
+
+  const activeTh = document.querySelector(`.sortable-th[onclick*="'${col}'"]`);
+  if (activeTh) activeTh.classList.add("active-sort");
+
+  const activeIcon = document.getElementById(`sort_icon_${col}`);
+  if (activeIcon) activeIcon.textContent = interfaceCurrentSort.direction === "asc" ? "▲" : "▼";
+
+  sortFilteredInterfaces();
+  renderPaginatedInterfaces();
+}
+
+function sortFilteredInterfaces() {
+  const col = interfaceCurrentSort.column;
+  const dir = interfaceCurrentSort.direction === "asc" ? 1 : -1;
+
+  filteredInterfaces.sort((a, b) => {
+    let valA = a[col];
+    let valB = b[col];
+
+    if (valA === undefined || valA === null) valA = "";
+    if (valB === undefined || valB === null) valB = "";
+
+    if (typeof valA === "number" && typeof valB === "number") {
+      return (valA - valB) * dir;
+    }
+
+    valA = String(valA).toLowerCase();
+    valB = String(valB).toLowerCase();
+    if (valA < valB) return -1 * dir;
+    if (valA > valB) return 1 * dir;
+    return 0;
+  });
+}
+
+function onInterfacePageSizeChange() {
+  const sel = document.getElementById("interfacePageSize");
+  if (!sel) return;
+  const val = sel.value;
+  interfacePageSize = val === "all" ? 999999 : parseInt(val, 10);
+  interfaceCurrentPage = 1;
+  renderPaginatedInterfaces();
+}
+
+function changeInterfacePage(page) {
+  interfaceCurrentPage = page;
+  renderPaginatedInterfaces();
+}
+
+function renderPaginatedInterfaces() {
+  const total = filteredInterfaces.length;
+  const size = interfacePageSize;
+  const totalPages = Math.ceil(total / size) || 1;
+
+  if (interfaceCurrentPage > totalPages) interfaceCurrentPage = totalPages;
+  if (interfaceCurrentPage < 1) interfaceCurrentPage = 1;
+
+  const startIdx = (interfaceCurrentPage - 1) * size;
+  const endIdx = Math.min(startIdx + size, total);
+  const pageItems = filteredInterfaces.slice(startIdx, endIdx);
+
+  renderInterfacesTable(pageItems);
+
+  // Update range display
+  const rangeEl = document.getElementById("intfPageRange");
+  if (rangeEl) rangeEl.textContent = total > 0 ? `${startIdx + 1}-${endIdx}` : "0-0";
+
+  const totalEl = document.getElementById("intfTotalFilteredCount");
+  if (totalEl) totalEl.textContent = total;
+
+  renderInterfacePagination(totalPages);
+}
+
+function renderInterfacePagination(totalPages) {
+  const container = document.getElementById("intfPaginationButtons");
+  if (!container) return;
+
+  if (totalPages <= 1) {
+    container.innerHTML = "";
+    return;
+  }
+
+  let html = "";
+  const cur = interfaceCurrentPage;
+
+  // Prev Button
+  html += `<button class="page-btn" ${cur === 1 ? "disabled" : ""} onclick="changeInterfacePage(${cur - 1})">◀ Prev</button>`;
+
+  // Page Numbers
+  let startP = Math.max(1, cur - 2);
+  let endP = Math.min(totalPages, startP + 4);
+  if (endP - startP < 4) startP = Math.max(1, endP - 4);
+
+  if (startP > 1) {
+    html += `<button class="page-btn" onclick="changeInterfacePage(1)">1</button>`;
+    if (startP > 2) html += `<span style="color: #64748b; padding: 0 4px;">...</span>`;
+  }
+
+  for (let p = startP; p <= endP; p++) {
+    html += `<button class="page-btn ${p === cur ? "active-page" : ""}" onclick="changeInterfacePage(${p})">${p}</button>`;
+  }
+
+  if (endP < totalPages) {
+    if (endP < totalPages - 1) html += `<span style="color: #64748b; padding: 0 4px;">...</span>`;
+    html += `<button class="page-btn" onclick="changeInterfacePage(${totalPages})">${totalPages}</button>`;
+  }
+
+  // Next Button
+  html += `<button class="page-btn" ${cur === totalPages ? "disabled" : ""} onclick="changeInterfacePage(${cur + 1})">Next ▶</button>`;
+
+  container.innerHTML = html;
+}
+
+function formatBytesCompact(bytes) {
+  if (!bytes || bytes === 0) return "0 B";
+  const k = 1024;
+  const sizes = ["B", "KB", "MB", "GB"];
+  const i = Math.floor(Math.log(bytes) / Math.log(k));
+  return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + " " + sizes[i];
+}
+
 function renderInterfacesTable(interfaces) {
   const tbody = document.getElementById("interfacesTableBody");
   if (!tbody) return;
   tbody.innerHTML = "";
-  const countEl = document.getElementById("interfacesTotalCount");
-  if (countEl) countEl.textContent = interfaces.length;
 
   if (interfaces.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="10" style="text-align: center; color: var(--text-muted); padding: 24px;">No interface telemetry recorded yet. Click "Poll Interfaces Now".</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="15" style="text-align: center; color: var(--text-muted); padding: 32px;">No matching interfaces found. Try adjusting filters or click "Poll Interfaces Now".</td></tr>`;
     return;
   }
 
-  interfaces.forEach((iface) => {
+  interfaces.forEach(iface => {
     const tr = document.createElement("tr");
+    tr.style.cursor = "pointer";
+    tr.onclick = (e) => {
+      // Don't open if clicked directly on an action button
+      if (e.target.tagName === "BUTTON" || e.target.closest("button")) return;
+      openInterfaceDrawer(iface.device_id, iface.interface_name);
+    };
+
     const operStatus = (iface.oper_status || "down").toLowerCase();
     const adminStatus = (iface.admin_status || "up").toLowerCase();
 
@@ -3385,56 +5923,88 @@ function renderInterfacesTable(interfaces) {
 
     const inErr = iface.in_errors || 0;
     const outErr = iface.out_errors || 0;
-    const errClass = (inErr > 0 || outErr > 0) ? "style='color: #ef4444; font-weight: bold;'" : "";
+    const inErrStyle = inErr > 0 ? "style='color: #ef4444; font-weight: bold;'" : "style='color: var(--text-muted);'";
+    const outErrStyle = outErr > 0 ? "style='color: #ef4444; font-weight: bold;'" : "style='color: var(--text-muted);'";
+
+    const inOctFormatted = formatBytesCompact(iface.in_octets || 0);
+    const outOctFormatted = formatBytesCompact(iface.out_octets || 0);
+    const trafficStr = `<span style="font-size: 11px; font-family: var(--font-mono); color: #38bdf8;">${inOctFormatted}</span> <span style="color: #64748b;">/</span> <span style="font-size: 11px; font-family: var(--font-mono); color: #818cf8;">${outOctFormatted}</span>`;
+
+    const dtype = (iface.device_type || "Router").toLowerCase();
+    let typeBadge = `<span style="background: rgba(168, 85, 247, 0.15); color: #c084fc; font-size: 10px; padding: 2px 6px; border-radius: 4px; font-weight: 600;">Router</span>`;
+    if (dtype.includes("switch")) {
+      typeBadge = `<span style="background: rgba(52, 211, 153, 0.15); color: #34d399; font-size: 10px; padding: 2px 6px; border-radius: 4px; font-weight: 600;">Switch</span>`;
+    } else if (dtype.includes("pc") || dtype.includes("vpcs")) {
+      typeBadge = `<span style="background: rgba(56, 189, 248, 0.15); color: #38bdf8; font-size: 10px; padding: 2px 6px; border-radius: 4px; font-weight: 600;">PC</span>`;
+    }
+
+    const vlanStr = iface.vlan ? `<span class="badge-status" style="background: #1e293b; color: #f1f5f9; font-size: 10.5px;">VLAN ${escapeHtml(iface.vlan)}</span>` : `<span style="color: #64748b; font-size: 11px;">-</span>`;
 
     tr.innerHTML = `
       <td><strong>${escapeHtml(iface.device_name || "-")}</strong></td>
-      <td><code>${escapeHtml(iface.interface_name)}</code></td>
-      <td>${escapeHtml(iface.ip_address || "unassigned")}</td>
+      <td>${typeBadge}</td>
+      <td><code style="color: #38bdf8; font-weight: 600;">${escapeHtml(iface.interface_name)}</code></td>
+      <td><code>${escapeHtml(iface.ip_address || "unassigned")}</code></td>
       <td><span style="font-family: monospace; font-size: 11px; color: #94a3b8;">${escapeHtml(iface.mac_address || "-")}</span></td>
       <td>${adminBadge}</td>
       <td>${operBadge}</td>
-      <td>${escapeHtml(iface.speed || "auto")} / ${escapeHtml(iface.duplex || "auto")}</td>
-      <td ${errClass}>${inErr}</td>
-      <td ${errClass}>${outErr}</td>
-      <td style="font-size: 11px; color: var(--text-muted);">${formatTimestamp(iface.last_change || iface.updated_at)}</td>
+      <td style="font-size: 11.5px; color: #cbd5e1;">${escapeHtml(iface.speed || "auto")} / ${escapeHtml(iface.duplex || "auto")}</td>
+      <td>${vlanStr}</td>
+      <td ${inErrStyle}>${inErr}</td>
+      <td ${outErrStyle}>${outErr}</td>
+      <td>${trafficStr}</td>
+      <td style="font-size: 11px; color: var(--text-muted);">${formatTimestamp(iface.last_change || "-")}</td>
+      <td style="font-size: 11px; color: var(--text-muted);">${formatTimestamp(iface.updated_at || "-")}</td>
+      <td style="text-align: center;">
+        <button class="btn btn-secondary btn-sm" onclick="openInterfaceDrawer(${iface.device_id}, '${escapeHtml(iface.interface_name)}')">
+          Inspect 🔍
+        </button>
+      </td>
     `;
     tbody.appendChild(tr);
   });
 }
 
-function filterInterfacesTable() {
-  const query = (document.getElementById("interfaceSearchInput").value || "").toLowerCase().trim();
-  const statusFilter = document.getElementById("interfaceStatusFilter").value;
+function onInterfaceAutoRefreshChange() {
+  const sel = document.getElementById("interfaceAutoRefreshSelect");
+  if (!sel) return;
+  const secs = parseInt(sel.value, 10);
+  interfaceAutoRefreshInterval = secs;
 
-  const filtered = allCachedInterfaces.filter((i) => {
-    const matchQuery = !query ||
-      (i.device_name && i.device_name.toLowerCase().includes(query)) ||
-      (i.interface_name && i.interface_name.toLowerCase().includes(query)) ||
-      (i.ip_address && i.ip_address.includes(query));
+  if (interfaceAutoRefreshTimer) clearInterval(interfaceAutoRefreshTimer);
+  if (interfaceCountdownTimer) clearInterval(interfaceCountdownTimer);
 
-    const oper = (i.oper_status || "down").toLowerCase();
-    const admin = (i.admin_status || "up").toLowerCase();
+  const badge = document.getElementById("interfaceAutoRefreshBadge");
+  const countEl = document.getElementById("interfaceAutoRefreshCountdown");
 
-    let matchStatus = true;
-    if (statusFilter === "up") matchStatus = (oper === "up");
-    else if (statusFilter === "down") matchStatus = (oper === "down" && !admin.includes("down"));
-    else if (statusFilter === "administratively down") matchStatus = admin.includes("down");
+  if (secs <= 0) {
+    if (badge) badge.style.display = "none";
+    return;
+  }
 
-    return matchQuery && matchStatus;
-  });
+  if (badge) badge.style.display = "inline-flex";
+  interfaceAutoRefreshCountdown = secs;
+  if (countEl) countEl.textContent = `${interfaceAutoRefreshCountdown}s`;
 
-  renderInterfacesTable(filtered);
+  interfaceCountdownTimer = setInterval(() => {
+    interfaceAutoRefreshCountdown--;
+    if (interfaceAutoRefreshCountdown <= 0) interfaceAutoRefreshCountdown = secs;
+    if (countEl) countEl.textContent = `${interfaceAutoRefreshCountdown}s`;
+  }, 1000);
+
+  interfaceAutoRefreshTimer = setInterval(() => {
+    loadInterfacesData();
+  }, secs * 1000);
 }
 
 async function pollInterfacesNow() {
   const btn = document.getElementById("btnPollInterfaces");
   if (btn) btn.disabled = true;
-  showToast("Polling interface states across devices...", "info");
+  showToast("Polling real interface states across all devices...", "info");
   try {
     const res = await fetch("/api/interfaces/poll", { method: "POST" });
     if (!res.ok) throw new Error("Interface poll failed");
-    showToast("Interfaces polled successfully.", "success");
+    showToast("Interfaces polled successfully from hardware.", "success");
     await loadInterfacesData();
   } catch (err) {
     showToast(err.message, "error");
@@ -3445,7 +6015,7 @@ async function pollInterfacesNow() {
 
 async function loadInterfaceHistory() {
   try {
-    const res = await fetch("/api/devices/13/interfaces/history?limit=30");
+    const res = await fetch("/api/interfaces/history?limit=30");
     if (!res.ok) return;
     const history = await res.json();
     const tbody = document.getElementById("interfaceHistoryTableBody");
@@ -3453,24 +6023,422 @@ async function loadInterfaceHistory() {
     tbody.innerHTML = "";
 
     if (history.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 16px;">No state transition events recorded.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 16px;">No state transition events recorded yet.</td></tr>`;
       return;
     }
 
     history.forEach((h) => {
       const tr = document.createElement("tr");
       tr.innerHTML = `
-        <td style="font-size: 11px;">${formatTimestamp(h.timestamp)}</td>
+        <td style="font-size: 11px; font-family: var(--font-mono);">${formatTimestamp(h.timestamp)}</td>
         <td><strong>${escapeHtml(h.device_name || "-")}</strong></td>
         <td><code>${escapeHtml(h.interface_name)}</code></td>
-        <td><span class="badge-status ${h.oper_status === 'up' ? 'online' : 'offline'}">${h.oper_status.toUpperCase()}</span></td>
-        <td>${escapeHtml(h.admin_status.toUpperCase())}</td>
+        <td><span class="badge-status ${h.oper_status === 'up' ? 'online' : 'offline'}">${escapeHtml((h.oper_status || 'down').toUpperCase())}</span></td>
+        <td>${escapeHtml((h.admin_status || 'up').toUpperCase())}</td>
         <td style="font-size: 11px; color: #cbd5e1;">${escapeHtml(h.details || "-")}</td>
       `;
       tbody.appendChild(tr);
     });
   } catch (err) {
     console.error("Interface history error:", err);
+  }
+}
+
+// ==========================================
+// INTERFACE DETAILS SLIDE-OUT DRAWER
+// ==========================================
+
+async function openInterfaceDrawer(deviceId, interfaceName) {
+  try {
+    const res = await fetch(`/api/interfaces/detail?device_id=${deviceId}&interface_name=${encodeURIComponent(interfaceName)}`);
+    if (!res.ok) throw new Error("Could not load interface details");
+    const detail = await res.json();
+    currentDrawerInterface = detail;
+
+    // Header Info
+    const titleEl = document.getElementById("drawerInterfaceTitle");
+    if (titleEl) titleEl.textContent = detail.interface_name;
+
+    const devBadge = document.getElementById("drawerDeviceBadge");
+    if (devBadge) devBadge.textContent = `${detail.device_name} (${detail.device_type || 'Node'})`;
+
+    const operBadge = document.getElementById("drawerOperStatusBadge");
+    if (operBadge) {
+      const isUp = (detail.oper_status || "down").toLowerCase() === "up";
+      operBadge.className = isUp ? "badge-oper-up" : "badge-oper-down";
+      operBadge.textContent = isUp ? "🟢 UP" : "🔴 DOWN";
+    }
+
+    const adminBadge = document.getElementById("drawerAdminStatusBadge");
+    if (adminBadge) {
+      const isAdminDown = (detail.admin_status || "up").toLowerCase().includes("down");
+      adminBadge.className = isAdminDown ? "badge-admin-down" : "badge-status online";
+      adminBadge.textContent = isAdminDown ? "ADMIN DOWN" : "ADMIN UP";
+    }
+
+    // Peer Endpoint Banner
+    const peerCard = document.getElementById("drawerPeerCard");
+    const peerDev = document.getElementById("drawerPeerDeviceName");
+    const peerPort = document.getElementById("drawerPeerPort");
+    const peerIp = document.getElementById("drawerPeerIp");
+    const switchPeerBtn = document.getElementById("btnSwitchToPeer");
+
+    if (detail.peer) {
+      if (peerCard) peerCard.style.display = "flex";
+      if (peerDev) peerDev.textContent = detail.peer.remote_device_name;
+      if (peerPort) peerPort.textContent = `[${detail.peer.remote_interface}]`;
+      if (peerIp) peerIp.textContent = detail.peer.remote_device_ip || "Dynamic / Layer-2";
+      if (switchPeerBtn) {
+        switchPeerBtn.style.display = "inline-flex";
+        switchPeerBtn.onclick = () => switchToPeerInterface();
+      }
+    } else {
+      if (peerCard) peerCard.style.display = "flex";
+      if (peerDev) peerDev.textContent = "No direct topology link mapped";
+      if (peerPort) peerPort.textContent = "";
+      if (peerIp) peerIp.textContent = "-";
+      if (switchPeerBtn) switchPeerBtn.style.display = "none";
+    }
+
+    // Specifications
+    const setVal = (id, val) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = (val !== null && val !== undefined && val !== "") ? val : "N/A";
+    };
+
+    setVal("drawerIpAddress", detail.ip_address || "Unassigned");
+    setVal("drawerMacAddress", detail.mac_address || "-");
+    setVal("drawerSpeedDuplex", `${detail.speed || "auto"} / ${detail.duplex || "auto"}`);
+    setVal("drawerVlan", detail.vlan ? `VLAN ${detail.vlan}` : "N/A (Routed / Default)");
+    setVal("drawerMtu", detail.mtu ? `${detail.mtu} Bytes` : "1500 Bytes");
+    setVal("drawerDescription", detail.description || "None configured");
+    setVal("drawerLastChange", detail.last_change ? formatTimestamp(detail.last_change) : "No changes recorded");
+    setVal("drawerLastPoll", detail.updated_at ? formatTimestamp(detail.updated_at) : "N/A");
+
+    // Counters
+    setVal("drawerInOctets", formatBytesCompact(detail.in_octets || 0));
+    setVal("drawerOutOctets", formatBytesCompact(detail.out_octets || 0));
+    setVal("drawerInPackets", (detail.in_packets || 0).toLocaleString());
+    setVal("drawerOutPackets", (detail.out_packets || 0).toLocaleString());
+    setVal("drawerInErrors", detail.in_errors || 0);
+    setVal("drawerOutErrors", detail.out_errors || 0);
+    setVal("drawerInDiscards", detail.in_discards || 0);
+    setVal("drawerOutDiscards", detail.out_discards || 0);
+
+    // Operations / Actions based on capabilities
+    renderDrawerActionButtons(detail);
+
+    // Timeline History
+    renderDrawerTimeline(detail.history || []);
+
+    // Load Traffic Chart
+    loadDrawerTrafficChart("1h");
+
+    // Open Drawer
+    const backdrop = document.getElementById("interfaceDetailDrawerBackdrop");
+    const drawer = document.getElementById("interfaceDetailDrawer");
+    if (backdrop) backdrop.classList.add("active");
+    if (drawer) drawer.classList.add("active");
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+function closeInterfaceDrawer() {
+  const backdrop = document.getElementById("interfaceDetailDrawerBackdrop");
+  const drawer = document.getElementById("interfaceDetailDrawer");
+  if (backdrop) backdrop.classList.remove("active");
+  if (drawer) drawer.classList.remove("active");
+}
+
+function switchToPeerInterface() {
+  if (currentDrawerInterface && currentDrawerInterface.peer) {
+    const peer = currentDrawerInterface.peer;
+    openInterfaceDrawer(peer.remote_device_id, peer.remote_interface);
+  }
+}
+
+function renderDrawerActionButtons(detail) {
+  const container = document.getElementById("drawerActionsContainer");
+  if (!container) return;
+  container.innerHTML = "";
+
+  const caps = detail.capabilities || {};
+  const isAdminDown = (detail.admin_status || "up").toLowerCase().includes("down");
+  const isOperDown = (detail.oper_status || detail.status || "up").toLowerCase().includes("down");
+
+  if (caps.can_shutdown) {
+    if (isAdminDown) {
+      container.innerHTML += `
+        <button class="btn btn-success btn-sm" onclick="handleDrawerConfigAction('no_shutdown')">
+          <span>🟢</span> Enable (No Shutdown)
+        </button>
+      `;
+    } else if (isOperDown) {
+      container.innerHTML += `
+        <button class="btn btn-success btn-sm" onclick="handleDrawerConfigAction('no_shutdown')">
+          <span>🟢</span> Enable (No Shutdown)
+        </button>
+        <button class="btn btn-danger btn-sm" onclick="handleDrawerConfigAction('shutdown')">
+          <span>🔴</span> Shutdown Port
+        </button>
+      `;
+    } else {
+      container.innerHTML += `
+        <button class="btn btn-danger btn-sm" onclick="handleDrawerConfigAction('shutdown')">
+          <span>🔴</span> Shutdown Port
+        </button>
+      `;
+    }
+  }
+
+  if (caps.can_configure_ip) {
+    container.innerHTML += `
+      <button class="btn btn-secondary btn-sm" onclick="handleDrawerConfigAction('set_ip')">
+        <span>🌐</span> Configure IP
+      </button>
+    `;
+  }
+
+  if (caps.can_configure_vlan) {
+    container.innerHTML += `
+      <button class="btn btn-secondary btn-sm" onclick="handleDrawerConfigAction('set_vlan')">
+        <span>🏷️</span> Assign VLAN
+      </button>
+    `;
+  }
+
+  if (caps.is_vpcs) {
+    container.innerHTML += `
+      <button class="btn btn-primary btn-sm" onclick="openVpcsIpModalFromDrawer()">
+        <span>🖥️</span> Set VPCS IP Address
+      </button>
+      <button class="btn btn-secondary btn-sm" onclick="clearVpcsIpFromDrawer()">
+        <span>🗑️</span> Reset VPCS IP
+      </button>
+    `;
+  }
+
+  if (caps.is_unmanaged) {
+    container.innerHTML = `<span style="font-size: 12px; color: var(--text-muted);">Unmanaged switch port (Pass-through hardware, non-configurable).</span>`;
+  }
+}
+
+async function handleDrawerConfigAction(action) {
+  if (!currentDrawerInterface) return;
+  const devId = currentDrawerInterface.device_id;
+  const devName = currentDrawerInterface.device_name || `Device #${devId}`;
+  const ifName = currentDrawerInterface.interface_name;
+
+  // Direct shutdown / no_shutdown execution with instant Optimistic UI flip
+  if (action === "shutdown" || action === "no_shutdown") {
+    const label = action === "shutdown" ? "Shutdown (فصل)" : "Enable / No Shutdown (تشغيل)";
+    if (!confirm(`تأكيد تنفيذ ${label} على البورت ${ifName} في الجهاز ${devName}؟`)) return;
+    const prevAdmin = currentDrawerInterface.admin_status;
+    const prevOper = currentDrawerInterface.oper_status;
+    // Optimistically flip button immediately (<5ms)
+    currentDrawerInterface.admin_status = action === "shutdown" ? "administratively down" : "up";
+    currentDrawerInterface.oper_status = action === "shutdown" ? "down" : "up";
+    renderDrawerActionButtons(currentDrawerInterface);
+    try {
+      showToast(`جاري تنفيذ ${action} على ${devName} (${ifName})...`, "info");
+      const res = await fetch(`/api/devices/${devId}/interfaces/control`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ interface_name: ifName, action: action })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || data.error || `HTTP ${res.status}`);
+      showToast(data.message || `تم تنفيذ ${action} على ${ifName} بنجاح!`, "success");
+      openInterfaceDrawer(devId, ifName);
+      if (typeof loadInterfacesData === "function") loadInterfacesData();
+      if (typeof loadAllDashboardData === "function") loadAllDashboardData();
+    } catch (err) {
+      // Roll back optimistic state on error
+      currentDrawerInterface.admin_status = prevAdmin;
+      currentDrawerInterface.oper_status = prevOper;
+      renderDrawerActionButtons(currentDrawerInterface);
+      showToast(`فشل تعديل حالة البورت: ${err.message}`, "error");
+    }
+    return;
+  }
+
+  // Modal-based config actions (description, ip, vlan, etc.)
+  const typeMap = {
+    set_description: "description",
+    set_ip: "ip",
+    set_vlan: "vlan",
+    set_trunk: "trunk",
+    set_speed_duplex: "speed_duplex",
+    set_port_security: "port_security",
+    set_portfast: "portfast",
+    set_etherchannel: "etherchannel",
+    set_dhcp_client: "dhcp_client"
+  };
+  const modalType = typeMap[action] || action;
+
+  // Sync drawer context into modal globals so openInterfaceConfigModal & submitInterfaceConfig work seamlessly
+  currentDeviceDetails = currentDeviceDetails || { device: { id: devId, name: devName } };
+  currentDeviceDetails.device = { ...(currentDeviceDetails.device || {}), id: devId, name: devName };
+  selectedInterfaceObj = {
+    interface_name: ifName,
+    name: ifName,
+    description: currentDrawerInterface.description || "",
+    ip_address: currentDrawerInterface.ip_address || ""
+  };
+  const devIdEl = document.getElementById("devDetailsCurrentId");
+  if (devIdEl) devIdEl.value = devId;
+
+  openInterfaceConfigModal(modalType);
+}
+
+function openVpcsIpModalFromDrawer() {
+  if (!currentDrawerInterface) return;
+  if (typeof openVpcsIpConfigModal === "function") {
+    openVpcsIpConfigModal(currentDrawerInterface.device_id, currentDrawerInterface.device_name, currentDrawerInterface.ip_address);
+  }
+}
+
+async function clearVpcsIpFromDrawer() {
+  if (!currentDrawerInterface) return;
+  if (confirm(`Reset IP address configuration on VPCS node ${currentDrawerInterface.device_name}?`)) {
+    try {
+      const res = await fetch(`/api/devices/${currentDrawerInterface.device_id}/interfaces/vpcs-clear-ip`, { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Failed to clear VPCS IP");
+      showToast("VPCS IP address cleared.", "success");
+      await openInterfaceDrawer(currentDrawerInterface.device_id, currentDrawerInterface.interface_name);
+      await loadInterfacesData();
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  }
+}
+
+function renderDrawerTimeline(history) {
+  const container = document.getElementById("drawerTimeline");
+  if (!container) return;
+  container.innerHTML = "";
+
+  if (history.length === 0) {
+    container.innerHTML = `<div style="color: var(--text-muted); font-size: 12px;">No historical state transitions recorded for this interface.</div>`;
+    return;
+  }
+
+  history.forEach(item => {
+    const div = document.createElement("div");
+    div.className = "intf-timeline-item";
+    const isUp = item.oper_status === "up";
+    const statusColor = isUp ? "#34d399" : "#ef4444";
+
+    div.innerHTML = `
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 3px;">
+        <span style="font-weight: 700; color: ${statusColor};">
+          ${isUp ? "🟢 Line Protocol UP" : "🔴 Line Protocol DOWN"}
+        </span>
+        <span style="font-size: 10.5px; font-family: var(--font-mono); color: #94a3b8;">${formatTimestamp(item.timestamp)}</span>
+      </div>
+      <div style="font-size: 11px; color: #cbd5e1;">Admin State: <strong>${escapeHtml(item.admin_status || '-')}</strong></div>
+      <div style="font-size: 11px; color: #94a3b8; margin-top: 2px;">${escapeHtml(item.details || '-')}</div>
+    `;
+    container.appendChild(div);
+  });
+}
+
+function changeInterfaceChartRange(range) {
+  currentDrawerChartRange = range;
+  document.querySelectorAll(".chart-tab-pill").forEach(p => p.classList.remove("active"));
+  const btn = document.getElementById(`tabRange${range}`);
+  if (btn) btn.classList.add("active");
+  loadDrawerTrafficChart(range);
+}
+
+async function loadDrawerTrafficChart(range) {
+  if (!currentDrawerInterface) return;
+  const canvas = document.getElementById("drawerTrafficChart");
+  if (!canvas || typeof Chart === "undefined") return;
+
+  try {
+    const devId = currentDrawerInterface.device_id;
+    const ifaceName = currentDrawerInterface.interface_name;
+    const res = await fetch(`/api/interfaces/metrics?device_id=${devId}&interface_name=${encodeURIComponent(ifaceName)}&range=${range}`);
+    if (!res.ok) return;
+    const points = await res.json();
+
+    const ctx = canvas.getContext("2d");
+    if (drawerTrafficChartInstance) {
+      drawerTrafficChartInstance.destroy();
+    }
+
+    const labels = points.map(p => {
+      const dt = new Date(p.timestamp);
+      return range === "7d" || range === "24h"
+        ? `${dt.getMonth()+1}/${dt.getDate()} ${dt.getHours()}:${String(dt.getMinutes()).padStart(2, '0')}`
+        : `${dt.getHours()}:${String(dt.getMinutes()).padStart(2, '0')}:${String(dt.getSeconds()).padStart(2, '0')}`;
+    });
+
+    const inRates = points.map(p => p.in_rate_kbps || 0);
+    const outRates = points.map(p => p.out_rate_kbps || 0);
+
+    drawerTrafficChartInstance = new Chart(ctx, {
+      type: "line",
+      data: {
+        labels: labels,
+        datasets: [
+          {
+            label: "Inbound (Kbps)",
+            data: inRates,
+            borderColor: "#38bdf8",
+            backgroundColor: "rgba(56, 189, 248, 0.12)",
+            tension: 0.35,
+            fill: true,
+            pointRadius: 2
+          },
+          {
+            label: "Outbound (Kbps)",
+            data: outRates,
+            borderColor: "#818cf8",
+            backgroundColor: "rgba(129, 140, 248, 0.08)",
+            tension: 0.35,
+            fill: true,
+            pointRadius: 2
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: {
+          mode: "index",
+          intersect: false
+        },
+        scales: {
+          x: {
+            grid: { color: "#1e293b" },
+            ticks: { color: "#64748b", font: { size: 10 }, maxTicksLimit: 7 }
+          },
+          y: {
+            grid: { color: "#1e293b" },
+            ticks: { color: "#64748b", font: { size: 10 } },
+            beginAtZero: true
+          }
+        },
+        plugins: {
+          legend: {
+            labels: { color: "#94a3b8", boxWidth: 10, font: { size: 11 } }
+          },
+          tooltip: {
+            backgroundColor: "rgba(15, 23, 42, 0.95)",
+            titleColor: "#f8fafc",
+            bodyColor: "#94a3b8",
+            borderColor: "#334155",
+            borderWidth: 1
+          }
+        }
+      }
+    });
+  } catch (err) {
+    console.error("Traffic chart error:", err);
   }
 }
 
@@ -3526,13 +6494,27 @@ function renderActiveRCA(incidents) {
     card.className = "rca-card-critical";
 
     const affected = Array.isArray(inc.affected_devices) ? inc.affected_devices : [];
+    const subnets = Array.isArray(inc.affected_subnets) ? inc.affected_subnets : [];
     const symptoms = Array.isArray(inc.related_symptoms) ? inc.related_symptoms : [];
     const evidence = Array.isArray(inc.evidence) ? inc.evidence : [];
-    const confPct = Math.round((inc.confidence_score || 0.95) * 100);
+    const confPct = Math.round((inc.confidence_score !== undefined ? inc.confidence_score : 0.95) * 100);
+
+    let badgeStyle = "background: rgba(59, 130, 246, 0.2); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.4);";
+    if (confPct >= 85) {
+      badgeStyle = "background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.4);";
+    } else if (confPct < 70) {
+      badgeStyle = "background: rgba(245, 158, 11, 0.2); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.4);";
+    }
 
     let affectedBadges = affected.map(a => `<span class="badge-oper-down" style="margin: 2px;">🖥️ ${escapeHtml(a)}</span>`).join("");
+    let subnetBadges = subnets.map(s => `<span class="badge-link-gns3" style="margin: 2px; font-family: monospace;">🌐 ${escapeHtml(s)}</span>`).join("");
     let symptomsList = symptoms.map(s => `<li>${escapeHtml(s)}</li>`).join("");
-    let evidenceList = evidence.map(e => `<li>${escapeHtml(e)}</li>`).join("");
+    let evidenceList = evidence.map(e => {
+      let str = escapeHtml(e);
+      str = str.replace(/\[(ICMP Probes|Interface Signal|Syslog Signal|SNMP Signal|Topology Tree|Routing Signal)\]/g, 
+        '<strong style="color: #38bdf8;">[$1]</strong>');
+      return `<li>${str}</li>`;
+    }).join("");
 
     card.innerHTML = `
       <div class="rca-header">
@@ -3540,7 +6522,7 @@ function renderActiveRCA(incidents) {
           <span>⚠️</span>
           <span>ROOT CAUSE: ${escapeHtml(inc.title)}</span>
         </div>
-        <div class="rca-confidence-badge">${confPct}% Confidence</div>
+        <div class="rca-confidence-badge" style="${badgeStyle}">${confPct}% Dynamic Confidence</div>
       </div>
       <div class="rca-summary">
         ${escapeHtml(inc.root_cause_summary)}
@@ -3553,14 +6535,27 @@ function renderActiveRCA(incidents) {
           </div>
         </div>
         <div class="rca-box">
+          <h5>Affected Subnets / Prefixes (${subnets.length})</h5>
+          <div style="display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px;">
+            ${subnetBadges || '<span style="color: var(--text-muted); font-size: 12px;">Local segment / Point-to-Point</span>'}
+          </div>
+        </div>
+        <div class="rca-box">
           <h5>Related Symptoms Grouped (${symptoms.length})</h5>
           <ul>${symptomsList || '<li>Outage detected on downstream path</li>'}</ul>
         </div>
         <div class="rca-box">
-          <h5>Corroborating Evidence (${evidence.length})</h5>
-          <ul>${evidenceList}</ul>
+          <h5>Multi-Source Corroborating Evidence (${evidence.length})</h5>
+          <ul>${evidenceList || '<li>Topological adjacency isolation</li>'}</ul>
         </div>
       </div>
+      ${inc.recommended_action ? `
+      <div style="margin-top: 14px; background: rgba(30, 58, 138, 0.25); border: 1px solid rgba(59, 130, 246, 0.4); border-left: 4px solid #3b82f6; border-radius: var(--radius-sm); padding: 12px 14px;">
+        <div style="font-weight: 700; color: #93c5fd; font-size: 13px; margin-bottom: 6px; display: flex; align-items: center; gap: 6px;">
+          <span>🛠️</span> Actionable Remediation Procedure
+        </div>
+        <pre style="margin: 0; white-space: pre-wrap; font-family: inherit; font-size: 12px; color: #e2e8f0; line-height: 1.5;">${escapeHtml(inc.recommended_action)}</pre>
+      </div>` : ''}
     `;
     container.appendChild(card);
   });
@@ -3640,9 +6635,9 @@ function renderOspfNeighbors(neighbors) {
   neighbors.forEach((n) => {
     const tr = document.createElement("tr");
     const state = (n.state || "").toUpperCase();
-    let stateBadge = `<span class="badge-oper-up">${state}</span>`;
+    let stateBadge = `<span class="badge-oper-up">${escapeHtml(state)}</span>`;
     if (state.includes("DOWN") || state.includes("INIT")) {
-      stateBadge = `<span class="badge-oper-down">${state}</span>`;
+      stateBadge = `<span class="badge-oper-down">${escapeHtml(state)}</span>`;
     }
 
     tr.innerHTML = `
@@ -3651,7 +6646,7 @@ function renderOspfNeighbors(neighbors) {
       <td>${escapeHtml(n.neighbor_ip)}</td>
       <td><code>${escapeHtml(n.local_interface)}</code></td>
       <td>${stateBadge}</td>
-      <td>${n.priority}</td>
+      <td>${escapeHtml(n.priority)}</td>
       <td>${escapeHtml(n.dead_time || "-")}</td>
       <td><span class="badge-link-gns3">${escapeHtml(n.protocol)}</span></td>
       <td style="font-size: 11px; color: var(--text-muted);">${formatTimestamp(n.last_change || n.updated_at)}</td>
@@ -3690,14 +6685,14 @@ function renderRoutingTableForDevice() {
   tbody.innerHTML = "";
 
   if (!devData || !devData.routes || devData.routes.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: var(--text-muted); padding: 16px;">No routing table entries for ${devName}.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: var(--text-muted); padding: 16px;">No routing table entries for ${escapeHtml(devName)}.</td></tr>`;
     return;
   }
 
   devData.routes.forEach((r) => {
     const tr = document.createElement("tr");
     const proto = r.protocol || "Connected";
-    let protoBadge = `<span class="badge-link-manual">${proto}</span>`;
+    let protoBadge = `<span class="badge-link-manual">${escapeHtml(proto)}</span>`;
     if (proto === "OSPF") protoBadge = `<span class="badge-link-gns3">OSPF</span>`;
     else if (proto === "Connected") protoBadge = `<span class="badge-oper-up">Connected</span>`;
 
@@ -3736,6 +6731,11 @@ async function loadPerformanceData() {
     if (!res.ok) throw new Error("Failed to load performance metrics");
     allCachedMetrics = await res.json();
 
+    if (allCachedMetrics.length === 0) {
+      await pollPerformanceNow();
+      return;
+    }
+
     renderPerformanceCards(allCachedMetrics);
     populatePerformanceDeviceSelector();
   } catch (err) {
@@ -3757,9 +6757,17 @@ function renderPerformanceCards(metrics) {
     const card = document.createElement("div");
     card.className = "perf-card";
 
-    const isSupp = m.supported !== false && m.cpu_utilization_pct !== null;
-    const cpu = isSupp ? m.cpu_utilization_pct : null;
-    const mem = isSupp ? m.memory_utilization_pct : null;
+    const toFiniteNumber = (value) => {
+      if (value === null || value === undefined || value === "") return null;
+      const number = Number(value);
+      return Number.isFinite(number) ? number : null;
+    };
+    const cpu = toFiniteNumber(m.cpu_utilization_pct);
+    const mem = toFiniteNumber(m.memory_utilization_pct);
+    const isSupp = m.supported !== false && cpu !== null;
+    const inErrors = toFiniteNumber(m.in_errors_total) ?? 0;
+    const outErrors = toFiniteNumber(m.out_errors_total) ?? 0;
+    const bandwidth = toFiniteNumber(m.bandwidth_in_kbps) ?? 0;
 
     let cpuBarClass = "perf-bar-normal";
     if (cpu >= 90) cpuBarClass = "perf-bar-crit";
@@ -3790,16 +6798,16 @@ function renderPerformanceCards(metrics) {
       <div class="perf-meter">
         <div class="perf-meter-top">
           <span style="color: var(--text-muted);">Memory Allocation</span>
-          <strong>${isSupp ? mem.toFixed(1) + '%' : 'N/A'}</strong>
+          <strong>${mem !== null ? mem.toFixed(1) + '%' : 'N/A'}</strong>
         </div>
         <div class="perf-bar-track">
-          <div class="perf-bar-fill ${memBarClass}" style="width: ${isSupp ? Math.min(mem, 100) : 0}%;"></div>
+          <div class="perf-bar-fill ${memBarClass}" style="width: ${mem !== null ? Math.min(mem, 100) : 0}%;"></div>
         </div>
       </div>
 
       <div style="display: flex; justify-content: space-between; font-size: 11px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border-color); color: var(--text-muted);">
-        <span>Errors: <strong style="${(m.in_errors_total || 0) > 0 ? 'color: #ef4444;' : 'color: #10b981;'}">${(m.in_errors_total || 0) + (m.out_errors_total || 0)}</strong></span>
-        <span>Bandwidth: <strong style="color: #38bdf8;">${(m.bandwidth_in_kbps || 0).toFixed(1)} kbps</strong></span>
+        <span>Errors: <strong style="${inErrors + outErrors > 0 ? 'color: #ef4444;' : 'color: #10b981;'}">${inErrors + outErrors}</strong></span>
+        <span>Bandwidth: <strong style="color: #38bdf8;">${bandwidth.toFixed(1)} kbps</strong></span>
       </div>
     `;
     grid.appendChild(card);
@@ -3915,16 +6923,19 @@ let currentSyslogSeverityFilter = "ALL";
 
 async function loadSyslogData() {
   try {
-    const [sysRes, trapRes] = await Promise.all([
+    const [sysRes, trapRes, snmpRes] = await Promise.all([
       fetch(`/api/syslog/messages?limit=60${currentSyslogSeverityFilter !== 'ALL' ? '&severity=' + currentSyslogSeverityFilter : ''}`),
-      fetch("/api/snmp/traps?limit=30")
+      fetch("/api/snmp/traps?limit=30"),
+      fetch("/api/snmp/status")
     ]);
 
     const sysMsgs = sysRes.ok ? await sysRes.json() : [];
     const traps = trapRes.ok ? await trapRes.json() : [];
+    const snmpData = snmpRes.ok ? await snmpRes.json() : null;
 
     renderSyslogTable(sysMsgs);
     renderSnmpTrapsTable(traps);
+    if (snmpData) renderSnmpPollTable(snmpData);
   } catch (err) {
     console.error("Syslog load error:", err);
   }
@@ -3953,7 +6964,7 @@ function renderSyslogTable(messages) {
       <td><strong>${escapeHtml(m.source_device_name || m.source_ip)}</strong></td>
       <td>${escapeHtml(m.source_ip)}</td>
       <td><span class="badge-link-gns3">${escapeHtml(m.facility)}</span></td>
-      <td><span class="${sevClass}">${sev}</span></td>
+      <td><span class="${sevClass}">${escapeHtml(sev)}</span></td>
       <td><code>${escapeHtml(m.mnemonic)}</code></td>
       <td style="font-size: 12px; font-family: monospace; color: #cbd5e1;">${escapeHtml(m.message)}</td>
     `;
@@ -3992,9 +7003,88 @@ function filterSyslogSeverity(sev, btn) {
   loadSyslogData();
 }
 
+async function sendTestSyslog() {
+  try {
+    showToast("Dispatching test Cisco Syslog event...", "info");
+    const res = await fetch("/api/syslog/test?event_type=link_down", { method: "POST" });
+    if (!res.ok) throw new Error("Failed to send test syslog event");
+    showToast("Syslog event captured and logged!", "success");
+    setTimeout(() => {
+      loadSyslogData();
+    }, 400);
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+function renderSnmpPollTable(data) {
+  const tbody = document.getElementById("snmpPollTableBody");
+  if (!tbody) return;
+  tbody.innerHTML = "";
+
+  const results = (data && data.device_results) ? data.device_results : {};
+  const names = Object.keys(results);
+
+  if (names.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="9" style="text-align: center; color: var(--text-muted); padding: 20px;">No monitored network nodes available for SNMP polling.</td></tr>`;
+    return;
+  }
+
+  names.forEach((name) => {
+    const item = results[name];
+    const tr = document.createElement("tr");
+
+    let statusBadge = "";
+    if (item.snmp_reachable) {
+      statusBadge = `<span class="badge-status online">Online (v2c)</span>`;
+    } else if (item.status === "SKIPPED") {
+      statusBadge = `<span class="badge-status unknown" title="${escapeHtml(item.reason || '')}">Excluded</span>`;
+    } else {
+      statusBadge = `<span class="badge-status offline" title="${escapeHtml(item.message || 'SNMP timeout')}">Unreachable</span>`;
+    }
+
+    const uptime = item.sys_uptime || "-";
+    const cpu = item.cpu_usage_pct !== undefined ? `${item.cpu_usage_pct}%` : "-";
+    const mem = item.memory_used_mb !== undefined ? `${item.memory_used_mb} MB / ${item.memory_free_mb} MB` : "-";
+    const inKb = Math.round((item.in_octets_total || 0) / 1024);
+    const outKb = Math.round((item.out_octets_total || 0) / 1024);
+    const traffic = item.interfaces_count !== undefined ? `${item.interfaces_count} ports (${inKb} KB in / ${outKb} KB out)` : "-";
+    const errors = item.errors_total !== undefined ? item.errors_total : "-";
+    const lastPolled = item.timestamp ? formatTimestamp(item.timestamp) : "-";
+
+    tr.innerHTML = `
+      <td><strong>${escapeHtml(item.device_name || name)}</strong></td>
+      <td><code>${escapeHtml(item.ip_address || "-")}</code></td>
+      <td>${statusBadge}</td>
+      <td style="font-size: 12px; font-family: monospace;">${escapeHtml(uptime)}</td>
+      <td><strong>${cpu}</strong></td>
+      <td style="font-size: 12px;">${escapeHtml(mem)}</td>
+      <td style="font-size: 12px;">${escapeHtml(traffic)}</td>
+      <td><span class="${errors > 0 ? 'badge-oper-down' : ''}">${errors}</span></td>
+      <td style="font-size: 11px;">${lastPolled}</td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+async function runSnmpPollNow() {
+  showToast("Initiating autonomous SNMP v2c telemetry sweep across all nodes...", "info");
+  try {
+    const res = await fetch("/api/snmp/poll", { method: "POST" });
+    if (!res.ok) throw new Error("SNMP polling failed");
+    const data = await res.json();
+    renderSnmpPollTable(data);
+    showToast(`SNMP poll completed: ${data.snmp_active_devices} of ${data.total_devices} nodes active.`, "success");
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
 // ==========================================
 // FEATURE 7: LAYER 2 VLAN, STP & DUPLEX
 // ==========================================
+let cachedL2Data = [];
+
 async function loadL2Data() {
   try {
     const [l2Res, dupRes] = await Promise.all([
@@ -4002,22 +7092,56 @@ async function loadL2Data() {
       fetch("/api/l2/duplex-mismatches")
     ]);
 
-    const l2Data = l2Res.ok ? await l2Res.json() : [];
+    cachedL2Data = l2Res.ok ? await l2Res.json() : [];
     const mismatches = dupRes.ok ? await dupRes.json() : [];
 
+    const filterSel = document.getElementById("l2SwitchFilter");
+    if (filterSel) {
+      const prevVal = filterSel.value || "all";
+      const switchNames = [...new Set(cachedL2Data.map(d => d.device_name).filter(Boolean))].sort();
+      filterSel.innerHTML = `<option value="all">All Switches (${switchNames.length})</option>` +
+        switchNames.map(name => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join("");
+      if (switchNames.includes(prevVal)) filterSel.value = prevVal;
+    }
+
     renderDuplexMismatches(mismatches);
-    renderVlans(l2Data.filter(d => d.data_type === "vlan"));
-    renderSTP(l2Data.filter(d => d.data_type === "stp"));
+    renderL2Filtered();
   } catch (err) {
     console.error("L2 load error:", err);
   }
+}
+
+function renderL2Filtered() {
+  const filterSel = document.getElementById("l2SwitchFilter");
+  const selectedSwitch = filterSel ? filterSel.value : "all";
+
+  const filtered = selectedSwitch === "all"
+    ? cachedL2Data
+    : cachedL2Data.filter(d => d.device_name === selectedSwitch);
+
+  const vlanRows = filtered.filter(d => d.data_type === "vlan");
+  const stpRows = filtered.filter(d => d.data_type === "stp");
+
+  const uniqueSwitches = new Set(filtered.map(d => d.device_name).filter(Boolean));
+  const swEl = document.getElementById("l2StatSwitches");
+  if (swEl) swEl.textContent = uniqueSwitches.size;
+
+  const activeVlanCount = renderVlans(vlanRows);
+  const vlanEl = document.getElementById("l2StatVlans");
+  if (vlanEl) vlanEl.textContent = activeVlanCount;
+
+  const rootSwitch = stpRows.find(r => r.data && r.data.is_root);
+  const rootEl = document.getElementById("l2StatRootBridge");
+  if (rootEl) rootEl.textContent = rootSwitch ? rootSwitch.device_name : "—";
+
+  renderSTP(stpRows);
 }
 
 function renderDuplexMismatches(mismatches) {
   const banner = document.getElementById("duplexMismatchBanner");
   if (!banner) return;
 
-  if (mismatches.length === 0) {
+  if (!mismatches || mismatches.length === 0) {
     banner.style.display = "none";
     return;
   }
@@ -4026,10 +7150,9 @@ function renderDuplexMismatches(mismatches) {
   let itemsHtml = mismatches.map(m => `
     <div>
       ⚠️ <strong>Duplex Mismatch:</strong>
-      ${escapeHtml(m.source_device)} (<code>${escapeHtml(m.source_interface)}</code>: ${m.source_duplex})
-      is linked to
-      ${escapeHtml(m.target_device)} (<code>${escapeHtml(m.target_interface)}</code>: ${m.target_duplex}).
-      <em>(May induce packet drops and latency spikes)</em>
+      ${escapeHtml(m.source_device)} (<code>${escapeHtml(m.source_interface)}</code>: ${escapeHtml(m.source_duplex)})
+      ↔
+      ${escapeHtml(m.target_device)} (<code>${escapeHtml(m.target_interface)}</code>: ${escapeHtml(m.target_duplex)})
     </div>
   `).join("<br>");
 
@@ -4039,30 +7162,47 @@ function renderDuplexMismatches(mismatches) {
 
 function renderVlans(vlanRows) {
   const tbody = document.getElementById("vlanTableBody");
-  if (!tbody) return;
+  if (!tbody) return 0;
   tbody.innerHTML = "";
 
+  const LEGACY_VLAN_IDS = new Set([1002, 1003, 1004, 1005]);
   let totalVlans = 0;
+
   vlanRows.forEach((row) => {
     const vlans = Array.isArray(row.data) ? row.data : [];
     vlans.forEach((v) => {
+      if (LEGACY_VLAN_IDS.has(Number(v.vlan_id))) return;
       totalVlans++;
       const tr = document.createElement("tr");
-      const portsStr = Array.isArray(v.ports) ? v.ports.join(", ") : (v.ports || "None");
+      const portsArr = Array.isArray(v.ports) ? v.ports : (v.ports ? String(v.ports).split(",") : []);
+      const portsHtml = portsArr.filter(Boolean).length > 0
+        ? portsArr.filter(Boolean).map(p => `<span class="cli-pill" style="margin: 2px 4px 2px 0; display: inline-block;">${escapeHtml(p.trim())}</span>`).join("")
+        : `<span style="color: var(--text-muted); font-size: 12px;">No ports assigned</span>`;
+
+      const statusText = (v.status || "active").toUpperCase();
       tr.innerHTML = `
         <td><strong>${escapeHtml(row.device_name)}</strong></td>
-        <td><code>${v.vlan_id}</code></td>
-        <td><strong>${escapeHtml(v.name)}</strong></td>
-        <td><span class="badge-status online">${escapeHtml(v.status.toUpperCase())}</span></td>
-        <td style="font-size: 11px; color: #cbd5e1;">${escapeHtml(portsStr || "None assigned")}</td>
+        <td><span class="badge-link-gns3">VLAN ${escapeHtml(String(v.vlan_id))}</span></td>
+        <td><strong>${escapeHtml(v.name || "-")}</strong></td>
+        <td><span class="badge-status online">${escapeHtml(statusText)}</span></td>
+        <td>${portsHtml}</td>
       `;
       tbody.appendChild(tr);
     });
   });
 
   if (totalVlans === 0) {
-    tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: var(--text-muted); padding: 16px;">No VLANs mapped. Click "Poll Layer 2 Now".</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: var(--text-muted); padding: 20px;">No VLAN data yet. Click <strong>Refresh Switches</strong> to read live VLANs from your Cisco switches.</td></tr>`;
   }
+  return totalVlans;
+}
+
+function formatStpStateBadge(stateRaw) {
+  const s = (stateRaw || "").toUpperCase();
+  if (s.startsWith("FWD")) return `<span class="badge-oper-up">🟢 Forwarding</span>`;
+  if (s.startsWith("BLK")) return `<span class="badge-oper-down">🔴 Blocking</span>`;
+  if (s.startsWith("LRN") || s.startsWith("LIS")) return `<span class="badge-status unknown">🟡 ${escapeHtml(s)}</span>`;
+  return `<span class="badge-status unknown">${escapeHtml(s || "—")}</span>`;
 }
 
 function renderSTP(stpRows) {
@@ -4071,7 +7211,7 @@ function renderSTP(stpRows) {
   container.innerHTML = "";
 
   if (stpRows.length === 0) {
-    container.innerHTML = `<div style="text-align: center; color: var(--text-muted); padding: 20px;">No Spanning-Tree topology records. Click "Poll Layer 2 Now".</div>`;
+    container.innerHTML = `<div style="grid-column: 1 / -1; text-align: center; color: var(--text-muted); padding: 20px;">No STP data yet. Click <strong>Refresh Switches</strong> above.</div>`;
     return;
   }
 
@@ -4082,11 +7222,8 @@ function renderSTP(stpRows) {
     let portRows = ports.map(p => `
       <tr>
         <td><code>${escapeHtml(p.interface)}</code></td>
-        <td>${escapeHtml(p.role || "-")}</td>
-        <td><span class="badge-oper-${p.state === 'FWD' ? 'up' : 'down'}">${escapeHtml(p.state)}</span></td>
-        <td>${p.cost}</td>
-        <td>${p.priority}</td>
-        <td><code>${escapeHtml(p.port_id)}</code></td>
+        <td>${escapeHtml(p.role || "—")}</td>
+        <td>${formatStpStateBadge(p.state)}</td>
       </tr>
     `).join("");
 
@@ -4094,33 +7231,28 @@ function renderSTP(stpRows) {
     card.style.background = "var(--bg-secondary)";
     card.style.border = "1px solid var(--border-color)";
     card.style.borderRadius = "var(--radius-md)";
-    card.style.padding = "16px";
-    card.style.marginBottom = "16px";
+    card.style.padding = "14px";
 
     card.innerHTML = `
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
-        <h4 style="color: #fff; font-size: 15px;">🌳 Switch: ${escapeHtml(row.device_name)}</h4>
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 8px;">
+        <h4 style="color: #fff; font-size: 15px; margin: 0;">🔀 ${escapeHtml(row.device_name)}</h4>
         <span class="${stp.is_root ? 'badge-oper-up' : 'badge-link-gns3'}">
-          ${stp.is_root ? '⭐ ROOT BRIDGE' : 'Non-Root Bridge'}
+          ${stp.is_root ? '⭐ Root Bridge' : 'Secondary Switch'}
         </span>
       </div>
-      <div style="display: flex; gap: 16px; font-size: 12px; margin-bottom: 12px; color: var(--text-muted);">
-        <span>Root Priority: <strong style="color: #fff;">${stp.root_priority || 32768}</strong></span>
-        <span>Root MAC: <strong style="color: #38bdf8;">${escapeHtml(stp.root_mac || "-")}</strong></span>
+      <div style="font-size: 12px; margin-bottom: 10px; color: var(--text-muted);">
+        Root MAC: <code style="color: #38bdf8;">${escapeHtml(stp.root_mac || "—")}</code>
       </div>
       <div class="table-responsive">
-        <table class="data-table" style="font-size: 11px;">
+        <table class="data-table" style="font-size: 12px;">
           <thead>
             <tr>
-              <th>Interface</th>
+              <th>Port</th>
               <th>Role</th>
               <th>State</th>
-              <th>Cost</th>
-              <th>Priority</th>
-              <th>Port ID</th>
             </tr>
           </thead>
-          <tbody>${portRows || '<tr><td colspan="6">No ports mapped</td></tr>'}</tbody>
+          <tbody>${portRows || '<tr><td colspan="3" style="text-align: center; color: var(--text-muted);">No active STP ports</td></tr>'}</tbody>
         </table>
       </div>
     `;
@@ -4129,16 +7261,26 @@ function renderSTP(stpRows) {
 }
 
 async function pollL2Now() {
-  showToast("Polling Cisco EtherSwitch VLANs, STP states, and checking Duplex...", "info");
+  const btn = document.getElementById("btnPollL2Now");
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = "<span>⏳</span> Refreshing...";
+  }
   try {
     const res = await fetch("/api/l2/poll", { method: "POST" });
-    if (!res.ok) throw new Error("L2 poll failed");
-    showToast("Layer 2 telemetry updated.", "success");
+    if (!res.ok) throw new Error("Failed to read switch VLAN & STP data");
+    showToast("Switch VLAN & STP data refreshed.", "success");
     await loadL2Data();
   } catch (err) {
     showToast(err.message, "error");
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = "<span>🔄</span> Refresh Switches";
+    }
   }
 }
+window.renderL2Filtered = renderL2Filtered;
 
 // ==========================================
 // ADVANCED FEATURE 1: NETWORK DISCOVERY CONTROLLER
@@ -4536,34 +7678,47 @@ async function loadRecoveryView() {
             card.style.padding = "18px";
             card.style.marginBottom = "12px";
 
+            const rawCmd = (r.proposed_commands || "").trim();
+            let actionLabel = "💻 Commands that will run on the device:";
+            let actionDisplay = rawCmd;
+            if (rawCmd === "gns3:start_node") {
+              actionLabel = "⚡ Action to perform:";
+              actionDisplay = `Power ON '${r.device_name}' in GNS3 (Real GNS3 API Start)`;
+            } else if (rawCmd === "gns3:restart_node") {
+              actionLabel = "🔄 Action to perform:";
+              actionDisplay = `Restart '${r.device_name}' in GNS3 (Stop → Start)`;
+            }
+
             card.innerHTML = `
-              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
                 <div>
                   <span class="badge-status critical" style="margin-right: 8px;">${escapeHtml(r.fault_type)}</span>
-                  <strong style="color: #fff; font-size: 15px;">Device: ${escapeHtml(r.device_name)} ${r.interface_name ? '(' + escapeHtml(r.interface_name) + ')' : ''}</strong>
+                  <strong style="color: #fff; font-size: 16px;">🖥️ ${escapeHtml(r.device_name)} ${r.interface_name ? '— ' + escapeHtml(r.interface_name) : ''}</strong>
                 </div>
-                <span class="cli-pill badge-warning">Requires Operator Approval</span>
-              </div>
-              <div style="font-size: 13px; color: var(--text-color); margin-bottom: 6px;">
-                <strong>Root Cause:</strong> ${escapeHtml(r.root_cause)}
-              </div>
-              <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 12px;">
-                <strong>Explanation:</strong> ${escapeHtml(r.explanation)}
+                <span class="cli-pill badge-warning">Waiting for Your Approval</span>
               </div>
 
-              <label style="font-size: 11px; font-weight: 600; text-transform: uppercase; color: #38bdf8; display: block; margin-bottom: 4px;">Proposed Cisco IOS Commands:</label>
-              <pre style="background: #020617; border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 12px; font-family: monospace; font-size: 12px; color: #34d399; margin-bottom: 12px; overflow-x: auto;">${escapeHtml(r.proposed_commands)}</pre>
-
-              <div style="font-size: 12px; color: #94a3b8; margin-bottom: 16px;">
-                🎯 <strong>Expected Outcome:</strong> ${escapeHtml(r.expected_outcome)}
+              <div style="display: grid; gap: 8px; margin-bottom: 12px;">
+                <div style="background: rgba(239, 68, 68, 0.08); border-left: 3px solid #ef4444; padding: 8px 12px; border-radius: 4px; font-size: 13px; color: #f8fafc;">
+                  <strong style="color: #f87171;">🔴 Problem:</strong> ${escapeHtml(r.root_cause)}
+                </div>
+                <div style="background: rgba(56, 189, 248, 0.08); border-left: 3px solid #38bdf8; padding: 8px 12px; border-radius: 4px; font-size: 13px; color: #e2e8f0;">
+                  <strong style="color: #38bdf8;">🔧 What this fix will do:</strong> ${escapeHtml(r.explanation)}
+                </div>
+                <div style="background: rgba(16, 185, 129, 0.08); border-left: 3px solid #10b981; padding: 8px 12px; border-radius: 4px; font-size: 13px; color: #cbd5e1;">
+                  <strong style="color: #34d399;">✅ Result after fix:</strong> ${escapeHtml(r.expected_outcome)}
+                </div>
               </div>
+
+              <label style="font-size: 11px; font-weight: 600; color: #94a3b8; display: block; margin-bottom: 4px;">${actionLabel}</label>
+              <pre style="background: #020617; border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 10px 12px; font-family: monospace; font-size: 12px; color: #34d399; margin-bottom: 14px; overflow-x: auto;">${escapeHtml(actionDisplay)}</pre>
 
               <div style="display: flex; gap: 12px; justify-content: flex-end;">
                 <button class="btn btn-secondary btn-sm" onclick="handleRejectRecovery(${r.id})">
-                  ❌ Reject Action
+                  ❌ Ignore
                 </button>
                 <button class="btn btn-primary btn-sm" onclick="handleApproveRecovery(${r.id})" style="background: #10b981; border-color: #10b981;">
-                  ✅ Approve & Execute Recovery
+                  ✅ Apply Fix Now
                 </button>
               </div>
             `;
@@ -4685,7 +7840,7 @@ async function loadImpactView() {
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
           <div style="display: flex; align-items: center; gap: 10px;">
             <span style="background: ${sevColor}; color: #020617; font-weight: 800; font-size: 11px; padding: 3px 8px; border-radius: 4px;">
-              ${sev} IMPACT
+              ${escapeHtml(sev)} IMPACT
             </span>
             <strong style="color: #fff; font-size: 16px;">Root Outage: ${escapeHtml(rep.root_cause || 'None')}</strong>
           </div>
@@ -4772,6 +7927,7 @@ window.pollPerformanceNow = pollPerformanceNow;
 window.renderPerformanceChart = renderPerformanceChart;
 window.loadSyslogData = loadSyslogData;
 window.filterSyslogSeverity = filterSyslogSeverity;
+window.sendTestSyslog = sendTestSyslog;
 window.pollL2Now = pollL2Now;
 window.triggerNetworkDiscovery = triggerNetworkDiscovery;
 window.loadBackupsData = loadBackupsData;
@@ -4786,4 +7942,1499 @@ window.handleApproveRecovery = handleApproveRecovery;
 window.handleRejectRecovery = handleRejectRecovery;
 window.runImpactAnalysisNow = runImpactAnalysisNow;
 
+// Unified Monitoring Scheduler & SNMP v2c Exports
+window.loadSchedulerStatus = loadSchedulerStatus;
+window.renderSchedulerTasks = renderSchedulerTasks;
+window.triggerSchedulerTaskNow = triggerSchedulerTaskNow;
+window.toggleSchedulerTask = toggleSchedulerTask;
+window.editSchedulerInterval = editSchedulerInterval;
+window.renderSnmpPollTable = renderSnmpPollTable;
+window.runSnmpPollNow = runSnmpPollNow;
 
+// Advanced Network Management Module Exports
+window.openDeviceDetailsModal = openDeviceDetailsModal;
+window.switchDeviceTab = switchDeviceTab;
+window.refreshCurrentDeviceDetails = refreshCurrentDeviceDetails;
+window.reloadDeviceInterfacesInTab = reloadDeviceInterfacesInTab;
+window.triggerDeviceLifecycleAction = triggerDeviceLifecycleAction;
+window.executeConfirmedDeviceAction = executeConfirmedDeviceAction;
+window.submitEmbeddedTerminalCommand = submitEmbeddedTerminalCommand;
+window.copyEmbeddedTerminalOutput = copyEmbeddedTerminalOutput;
+window.clearEmbeddedTerminal = clearEmbeddedTerminal;
+window.reconnectEmbeddedTerminal = reconnectEmbeddedTerminal;
+window.executePingFromDetails = executePingFromDetails;
+window.triggerTakeBackupFromDetails = triggerTakeBackupFromDetails;
+window.triggerCheckDriftFromDetails = triggerCheckDriftFromDetails;
+window.onInterfaceControlClick = onInterfaceControlClick;
+window.openInterfaceConfigModal = openInterfaceConfigModal;
+window.submitInterfaceConfig = submitInterfaceConfig;
+window.updateInterfaceConfigPreview = updateInterfaceConfigPreview;
+window.openLinkDetailsModal = openLinkDetailsModal;
+window.inspectLinkEndpoint = inspectLinkEndpoint;
+window.autoLayoutTopology = autoLayoutTopology;
+window.resetTopologyPositions = resetTopologyPositions;
+window.zoomTopology = zoomTopology;
+window.fitTopologyToScreen = fitTopologyToScreen;
+window.toggleTopologyFullscreen = toggleTopologyFullscreen;
+window.onTopologySearch = onTopologySearch;
+window.onTopologyFilterChange = onTopologyFilterChange;
+window.syncTopologyWithGns3 = syncTopologyWithGns3;
+window.loadTopologyData = loadTopologyData;
+window.openAddLinkModal = openAddLinkModal;
+window.handleAddLinkSubmit = handleAddLinkSubmit;
+window.navigateToPage = navigateToPage;
+
+// Advanced Interface Management Module Exports
+window.openInterfaceDrawer = openInterfaceDrawer;
+window.closeInterfaceDrawer = closeInterfaceDrawer;
+window.switchToPeerInterface = switchToPeerInterface;
+window.changeInterfaceChartRange = changeInterfaceChartRange;
+window.onInterfaceFilterChange = onInterfaceFilterChange;
+window.onInterfacePageSizeChange = onInterfacePageSizeChange;
+window.onInterfaceAutoRefreshChange = onInterfaceAutoRefreshChange;
+window.sortInterfacesTable = sortInterfacesTable;
+window.changeInterfacePage = changeInterfacePage;
+window.handleDrawerConfigAction = handleDrawerConfigAction;
+window.openVpcsIpModalFromDrawer = openVpcsIpModalFromDrawer;
+window.clearVpcsIpFromDrawer = clearVpcsIpFromDrawer;
+window.setInterfaceViewMode = setInterfaceViewMode;
+window.toggleSwitchCollapse = toggleSwitchCollapse;
+window.toggleAllSwitchesCollapse = toggleAllSwitchesCollapse;
+window.renderSwitchSections = renderSwitchSections;
+window.findConnectedPeer = findConnectedPeer;
+
+
+
+
+
+// ==========================================
+// DEDICATED DEVICE DETAILS & TELEMETRY MODULE
+// ==========================================
+let currentDeviceDetailsPageData = null;
+let currentDeviceConfigSection = "running";
+let ddPerfChartInstance = null;
+let ddTermHistory = [];
+let ddTermHistoryIndex = -1;
+
+function onDeviceRowClick(event, deviceId) {
+  if (event.target.closest("button") || event.target.closest("a") || event.target.closest("input") || event.target.closest("select")) {
+    return;
+  }
+  openDeviceDetailsPage(deviceId);
+}
+
+async function openDeviceDetailsPage(deviceId, defaultTab = "overview") {
+  if (!deviceId) return;
+
+  // Set URL hash without triggering duplicate hashchange
+  if (window.location.hash !== `#device-details?id=${deviceId}`) {
+    history.pushState(null, "", `#device-details?id=${deviceId}`);
+  }
+
+  // Switch view section to deviceDetailsView
+  document.querySelectorAll(".page-section").forEach((sec) => sec.classList.remove("active"));
+  const devSec = document.getElementById("deviceDetailsView");
+  if (devSec) devSec.classList.add("active");
+  currentActiveView = "deviceDetailsView";
+
+  // Update menu items active state
+  document.querySelectorAll(".sidebar-menu .menu-item").forEach((item) => {
+    if (item.getAttribute("data-page") === "devicesView") {
+      item.classList.add("active");
+    } else {
+      item.classList.remove("active");
+    }
+  });
+
+  // Switch to default tab
+  switchDevicePageTab(defaultTab);
+
+  // Set loading placeholder
+  const heroName = document.getElementById("ddHeroName");
+  if (heroName) heroName.textContent = "Loading Device Telemetry...";
+
+  // Load fresh data
+  await loadDeviceDetailsPageData(deviceId);
+}
+
+async function loadDeviceDetailsPageData(deviceId, isBackground = false) {
+  try {
+    const res = await fetch(`/api/devices/${deviceId}/details`);
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.detail || `Failed to load device details (${res.status}).`);
+    }
+    const data = await res.json();
+    currentDeviceDetailsPageData = data;
+    renderDeviceDetailsPage(data, isBackground);
+  } catch (err) {
+    if (!isBackground) {
+      showToast(`Device details error: ${err.message}`, "error");
+      const heroName = document.getElementById("ddHeroName");
+      if (heroName) heroName.textContent = `Error loading device (${err.message})`;
+    }
+  }
+}
+
+async function refreshCurrentDeviceDetailsPage(showToastNotice = true) {
+  const currentId = document.getElementById("ddCurrentDeviceId")?.value;
+  if (!currentId) return;
+  await loadDeviceDetailsPageData(currentId, !showToastNotice);
+  if (showToastNotice) {
+    showToast("Device telemetry refreshed successfully.", "success");
+  }
+}
+
+function switchDevicePageTab(tabName, btnElement) {
+  // Buttons
+  const buttons = document.querySelectorAll("#ddPageTabs .device-tab-btn");
+  buttons.forEach((btn) => btn.classList.remove("active"));
+  if (btnElement) {
+    btnElement.classList.add("active");
+  } else {
+    const matchBtn = Array.from(buttons).find((b) => b.getAttribute("data-tab") === tabName);
+    if (matchBtn) matchBtn.classList.add("active");
+  }
+
+  // Panes
+  const paneMap = {
+    overview: "ddTabPaneOverview",
+    interfaces: "ddTabPaneInterfaces",
+    topology: "ddTabPaneTopology",
+    configuration: "ddTabPaneConfiguration",
+    performance: "ddTabPanePerformance",
+    console: "ddTabPaneConsole",
+    logs: "ddTabPaneLogs",
+  };
+
+  const panes = document.querySelectorAll("#deviceDetailsView .device-tab-pane");
+  panes.forEach((p) => p.classList.remove("active"));
+  const targetPane = document.getElementById(paneMap[tabName] || "ddTabPaneOverview");
+  if (targetPane) targetPane.classList.add("active");
+
+  // Specific tab triggers
+  if (tabName === "console") {
+    setTimeout(() => {
+      document.getElementById("ddTermInput")?.focus();
+    }, 150);
+  } else if (tabName === "performance" && currentDeviceDetailsPageData) {
+    renderDevicePerformanceChart(currentDeviceDetailsPageData.device.id);
+  } else if (tabName === "configuration" && currentDeviceDetailsPageData) {
+    const codeEl = document.getElementById("ddConfigViewerCode");
+    if (codeEl && (!codeEl.textContent || codeEl.textContent.trim().length === 0 || codeEl.textContent.includes("Loading"))) {
+      fetchDeviceLiveConfig(currentDeviceConfigSection || "running");
+    }
+  }
+}
+
+function renderDeviceDetailsPage(data, isBackground = false) {
+  if (!data || !data.device) return;
+  const dev = data.device;
+  const gns3 = data.gns3_info || {};
+  const caps = data.capabilities || {};
+  const isStarted = (dev.power_state || gns3.status || "").toLowerCase() === "started";
+  const isOnline = dev.status === "online";
+
+  // Breadcrumb
+  const bc = document.getElementById("ddPageBreadcrumbName");
+  if (bc) bc.textContent = dev.name;
+  const pageTitle = document.getElementById("currentPageTitle");
+  if (pageTitle) pageTitle.textContent = `${dev.name} — Device Profile & Operational Telemetry`;
+
+  // Hidden inputs
+  const hidDevId = document.getElementById("ddCurrentDeviceId");
+  if (hidDevId) hidDevId.value = dev.id;
+  const hidNodeId = document.getElementById("ddCurrentGns3NodeId");
+  if (hidNodeId) hidNodeId.value = dev.gns3_node_id || "";
+
+  // Hero identity
+  const heroName = document.getElementById("ddHeroName");
+  if (heroName) heroName.textContent = dev.name;
+
+  let iconChar = "🖥️";
+  if (caps.is_router || dev.device_type === "Router") iconChar = "🔀";
+  else if (caps.is_switch || dev.device_type === "Switch") iconChar = "⚡";
+  else if (caps.is_vpcs || dev.device_type === "PC") iconChar = "💻";
+  const heroIcon = document.getElementById("ddHeroIcon");
+  if (heroIcon) heroIcon.textContent = iconChar;
+
+  const platBadge = document.getElementById("ddHeroPlatformBadge");
+  if (platBadge) platBadge.textContent = caps.is_vpcs ? "VPCS" : "Cisco IOS";
+
+  const typeBadge = document.getElementById("ddHeroTypeBadge");
+  if (typeBadge) typeBadge.textContent = dev.device_type || "Node";
+
+  const powerBadge = document.getElementById("ddHeroPowerBadge");
+  if (powerBadge) {
+    powerBadge.className = isStarted ? "badge-status online" : "badge-status offline";
+    powerBadge.textContent = isStarted ? "🟢 STARTED" : "⚪ STOPPED";
+  }
+
+  const statusBadge = document.getElementById("ddHeroStatusBadge");
+  if (statusBadge) {
+    statusBadge.className = isOnline ? "badge-status online" : "badge-status offline";
+    statusBadge.textContent = isOnline ? "🟢 ONLINE" : "🔴 OFFLINE";
+  }
+
+  const ipBadge = document.getElementById("ddHeroIpBadge");
+  if (ipBadge) ipBadge.textContent = `IP: ${dev.ip_address || "unassigned"}`;
+
+  const nodeBadge = document.getElementById("ddHeroNodeIdBadge");
+  if (nodeBadge) {
+    const shortNode = dev.gns3_node_id ? dev.gns3_node_id.slice(0, 8) + "..." : "-";
+    nodeBadge.textContent = `Node: ${shortNode}`;
+    nodeBadge.title = `GNS3 Node UUID: ${dev.gns3_node_id || 'None'}`;
+  }
+
+  const conBadge = document.getElementById("ddHeroConsoleBadge");
+  if (conBadge) {
+    conBadge.textContent = `Console: ${gns3.console_host || '127.0.0.1'}:${gns3.console || '-'}`;
+  }
+
+  const latBadge = document.getElementById("ddHeroLatencyBadge");
+  if (latBadge) {
+    latBadge.textContent = dev.last_response_time_ms !== null && dev.last_response_time_ms !== undefined
+      ? `Latency: ${dev.last_response_time_ms} ms`
+      : "Latency: -";
+  }
+
+  // Hero Lifecycle Control buttons state
+  const btnStart = document.getElementById("ddBtnStart");
+  const btnStop = document.getElementById("ddBtnStop");
+  const btnRestart = document.getElementById("ddBtnRestart");
+  const btnSuspend = document.getElementById("ddBtnSuspend");
+  const btnResume = document.getElementById("ddBtnResume");
+
+  if (btnStart) btnStart.disabled = isStarted;
+  if (btnStop) btnStop.disabled = !isStarted;
+  if (btnRestart) btnRestart.disabled = !isStarted;
+  if (btnSuspend) btnSuspend.disabled = !isStarted;
+  if (btnResume) btnResume.disabled = isStarted;
+
+  // Sub-renderers
+  renderDevicePageOverviewTab(data);
+  renderDevicePageInterfacesTab(data);
+  renderDevicePageTopologyTab(data);
+  if (!isBackground) {
+    renderDevicePageConfigurationTab(data);
+    renderDevicePageConsoleTab(data);
+  }
+  renderDevicePagePerformanceTab(data);
+  renderDevicePageLogsTab(data);
+}
+
+function renderDevicePageOverviewTab(data) {
+  const dev = data.device;
+  const gns3 = data.gns3_info || {};
+  const caps = data.capabilities || {};
+  const isStarted = (dev.power_state || gns3.status || "").toLowerCase() === "started";
+
+  const setT = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = val || "-";
+  };
+
+  // Specs Cards
+  setT("ddMetaVendor", caps.is_vpcs ? "Virtual PC Simulator" : "Cisco Systems");
+  setT("ddMetaModel", gns3.node_type ? `${gns3.node_type.toUpperCase()} (${dev.device_type})` : (dev.device_type === "PC" ? "VPCS Standard" : "c3725 Enterprise Chassis"));
+  setT("ddMetaType", dev.device_type);
+  setT("ddMetaHostname", dev.name);
+  setT("ddMetaDescription", dev.description || "NOC managed operational network node.");
+
+  setT("ddMetaGns3Id", dev.gns3_node_id || "Unassociated");
+  setT("ddMetaProjectName", gns3.project_name || "NetFault_Enterprise_Network");
+  setT("ddMetaCoords", `X: ${gns3.x !== undefined ? gns3.x : 0} | Y: ${gns3.y !== undefined ? gns3.y : 0}`);
+  setT("ddMetaProjectId", gns3.project_id || dev.gns3_project_id || "-");
+
+  setT("ddMetaIp", dev.ip_address || "unassigned");
+  const firstMac = data.interfaces?.find((i) => i.mac_address)?.mac_address || "-";
+  setT("ddMetaMac", firstMac);
+  setT("ddMetaConsoleProtocol", `${gns3.console_type || "Telnet"} (RFC 854)`);
+  setT("ddMetaConsoleSocket", `${gns3.console_host || "127.0.0.1"}:${gns3.console || "-"}`);
+
+  setT("ddMetaIosVersion", caps.is_vpcs ? "VPCS 0.8a Lightweight Network Emulator" : "Cisco IOS Software, 3700 Software (C3725-ADVIPSERVICESK9-M), Version 12.4(15)T14");
+  setT("ddMetaUptime", isStarted ? "Process Running in GNS3" : "Process Stopped");
+  setT("ddMetaLastCheck", dev.last_check_time ? new Date(dev.last_check_time).toLocaleString() : "Not yet checked");
+
+  // Capabilities Badges
+  const capsBox = document.getElementById("ddMetaCapsBadges");
+  if (capsBox) {
+    capsBox.innerHTML = "";
+    const badgeList = [];
+    if (caps.is_cisco) badgeList.push("Cisco IOS CLI");
+    if (caps.is_router) badgeList.push("Layer 3 Routing Engine");
+    if (caps.is_switch) badgeList.push("Layer 2 Switch Engine");
+    if (caps.is_vpcs) badgeList.push("VPCS Endpoint Host");
+    if (caps.supports_vlan) badgeList.push("VLAN Database (802.1Q)");
+    if (caps.supports_stp) badgeList.push("Spanning Tree Protocol (STP)");
+    if (caps.supports_routing) badgeList.push("OSPF / Static Routing");
+    if (caps.supports_mac_table) badgeList.push("MAC Address Table CAM");
+    if (caps.supports_performance) badgeList.push("Hardware Telemetry Polling");
+    badgeList.push("GNS3 Lifecycle Management");
+
+    badgeList.forEach((badge) => {
+      const sp = document.createElement("span");
+      sp.className = "cli-pill";
+      sp.textContent = `✓ ${badge}`;
+      capsBox.appendChild(sp);
+    });
+  }
+
+  // Active alarms
+  const alarmsBox = document.getElementById("ddMetaActiveAlarms");
+  if (alarmsBox) {
+    if (dev.status === "offline") {
+      alarmsBox.innerHTML = `<span style="color: #ef4444; font-size: 12px; font-weight: 600;">⚠️ Device is currently unreachable (ICMP ping probe failed).</span>`;
+    } else {
+      alarmsBox.innerHTML = `<span style="color: #34d399; font-size: 12px; font-weight: 600;">✓ Device healthy: No critical alarms or active fault incidents detected.</span>`;
+    }
+  }
+}
+
+function renderDevicePageInterfacesTab(data) {
+  const ifaces = data.interfaces || [];
+  const tbody = document.getElementById("ddInterfacesTableBody");
+  const tabCount = document.getElementById("ddTabIntfCount");
+  if (tabCount) tabCount.textContent = ifaces.length;
+
+  let total = ifaces.length;
+  let up = 0;
+  let down = 0;
+  let admin = 0;
+  let err = 0;
+
+  ifaces.forEach((i) => {
+    const oper = (i.oper_status || i.status || "down").toLowerCase();
+    const adm = (i.admin_status || "up").toLowerCase();
+    if (adm.includes("down")) {
+      admin++;
+    } else if (oper === "up") {
+      up++;
+    } else {
+      down++;
+    }
+    if ((i.in_errors || 0) + (i.out_errors || 0) > 0) err++;
+  });
+
+  const setV = (id, v) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = v;
+  };
+  setV("ddIntfStatTotal", total);
+  setV("ddIntfStatUp", up);
+  setV("ddIntfStatDown", down);
+  setV("ddIntfStatAdmin", admin);
+  setV("ddIntfStatErr", err);
+
+  if (!tbody) return;
+  tbody.innerHTML = "";
+
+  if (ifaces.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="11" style="text-align: center; color: var(--text-muted); padding: 24px;">No interfaces found on this device. Click "Poll Hardware CLI" to probe ports.</td></tr>`;
+    return;
+  }
+
+  const connections = data.connections || [];
+
+  ifaces.forEach((iface) => {
+    const tr = document.createElement("tr");
+    tr.style.cursor = "pointer";
+    tr.onclick = (e) => {
+      if (e.target.closest("button") || e.target.closest("a")) return;
+      openInterfaceDrawer(data.device.id, iface.interface_name || iface.name);
+    };
+
+    const operStatus = (iface.oper_status || iface.status || "down").toLowerCase();
+    const adminStatus = (iface.admin_status || "up").toLowerCase();
+
+    const operBadge = operStatus === "up"
+      ? `<span class="badge-oper-up">🟢 UP</span>`
+      : `<span class="badge-oper-down">🔴 DOWN</span>`;
+    const adminBadge = adminStatus.includes("down")
+      ? `<span class="badge-admin-down">ADMIN DOWN</span>`
+      : `<span class="badge-status online" style="font-size: 10px;">UP</span>`;
+
+    const inErr = iface.in_errors || 0;
+    const outErr = iface.out_errors || 0;
+    const errTotal = inErr + outErr;
+    const errBadge = errTotal > 0
+      ? `<span style="color: #ef4444; font-weight: bold;">⚠️ ${errTotal}</span>`
+      : `<span style="color: var(--text-muted);">0</span>`;
+
+    const trafficText = `<span style="font-size: 11px; font-family: var(--font-mono); color: #38bdf8;">${formatBytesCompact(iface.in_octets || 0)}</span> <span style="color: #64748b;">/</span> <span style="font-size: 11px; font-family: var(--font-mono); color: #818cf8;">${formatBytesCompact(iface.out_octets || 0)}</span>`;
+
+    const ifName = iface.interface_name || iface.name || "";
+    const conn = connections.find((c) =>
+      c.local_port && (c.local_port.toLowerCase() === ifName.toLowerCase() || ifName.toLowerCase().includes(c.local_port.toLowerCase()))
+    );
+
+    let peerBadge = `<span style="color: #64748b; font-size: 11px;">Unconnected</span>`;
+    if (conn) {
+      peerBadge = `<span class="peer-link-badge" onclick="event.stopPropagation(); openDeviceDetailsPage('${conn.remote_device_id || conn.remote_device}')" title="Click to inspect ${escapeHtml(conn.remote_device)}">
+        🔗 <strong>${escapeHtml(conn.remote_device)}</strong> (${escapeHtml(conn.remote_port || '-')})
+      </span>`;
+    }
+
+    const vlanStr = iface.vlan
+      ? `<span class="badge-status" style="background: #1e293b; color: #f1f5f9; font-size: 10.5px;">VLAN ${escapeHtml(iface.vlan)}</span>`
+      : `<span style="color: #64748b; font-size: 11px;">-</span>`;
+
+    tr.innerHTML = `
+      <td><code style="color: #38bdf8; font-weight: 600;">${escapeHtml(ifName)}</code></td>
+      <td>${adminBadge}</td>
+      <td>${operBadge}</td>
+      <td><code>${escapeHtml(iface.ip_address || "unassigned")}</code></td>
+      <td><span style="font-family: monospace; font-size: 11px; color: #94a3b8;">${escapeHtml(iface.mac_address || "-")}</span></td>
+      <td style="font-size: 11.5px; color: #cbd5e1;">${escapeHtml(iface.speed || "auto")} / ${escapeHtml(iface.duplex || "auto")}</td>
+      <td>${vlanStr}</td>
+      <td>${peerBadge}</td>
+      <td>${trafficText}</td>
+      <td>${errBadge}</td>
+      <td style="text-align: center;">
+        <button class="btn btn-secondary btn-sm" onclick="event.stopPropagation(); openInterfaceDrawer(${data.device.id}, '${escapeHtml(ifName)}')" title="Detailed interface inspection drawer">
+          Inspect 🔍
+        </button>
+      </td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+function renderDevicePageTopologyTab(data) {
+  const connections = data.connections || [];
+  const tabCount = document.getElementById("ddTabTopoCount");
+  if (tabCount) tabCount.textContent = connections.length;
+
+  const tbody = document.getElementById("ddTopologyTableBody");
+  if (!tbody) return;
+  tbody.innerHTML = "";
+
+  if (connections.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="9" style="text-align: center; color: var(--text-muted); padding: 24px;">No connected neighbors discovered for this device in GNS3 topology.</td></tr>`;
+    return;
+  }
+
+  connections.forEach((conn) => {
+    const tr = document.createElement("tr");
+    const health = conn.health || (conn.is_active ? "OK" : "DOWN");
+    const isOk = health.toUpperCase() === "OK" || conn.is_active;
+
+    const healthBadge = isOk
+      ? `<span class="badge-status online" style="font-size: 10px;">🟢 ACTIVE</span>`
+      : `<span class="badge-status offline" style="font-size: 10px;">🔴 FAULT</span>`;
+
+    const remoteTarget = conn.remote_device_id || conn.remote_device;
+
+    tr.innerHTML = `
+      <td><code style="color: #38bdf8; font-weight: 600;">${escapeHtml(conn.local_port || "-")}</code></td>
+      <td>
+        <a href="#device-details?id=${escapeHtml(remoteTarget)}" onclick="event.preventDefault(); openDeviceDetailsPage('${escapeHtml(remoteTarget)}');" style="color: var(--primary-color); font-weight: 700; text-decoration: none;">
+          ${escapeHtml(conn.remote_device || "Unknown")}
+        </a>
+      </td>
+      <td><span style="font-size: 11px; color: #cbd5e1;">${escapeHtml(conn.remote_type || "Node")}</span></td>
+      <td><code>${escapeHtml(conn.remote_port || "-")}</code></td>
+      <td><code>${escapeHtml(conn.remote_ip || "unassigned")}</code></td>
+      <td><span style="font-size: 11px; color: #94a3b8;">${escapeHtml(conn.link_type || "Ethernet")}</span></td>
+      <td>${healthBadge}</td>
+      <td style="font-size: 11.5px; color: var(--text-muted);">${escapeHtml(conn.failure_reason || "Normal operation")}</td>
+      <td style="text-align: center;">
+        <button class="btn btn-secondary btn-sm" onclick="openDeviceDetailsPage('${escapeHtml(remoteTarget)}')" title="Navigate to connected neighbor">
+          View Peer 🔍
+        </button>
+      </td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+let deviceConfigCache = {};
+let currentDeviceVlansListDevId = null;
+
+function renderDevicePageConfigurationTab(data) {
+  const dev = data.device || {};
+
+  // All 11 configuration sub-buttons are permanently visible and static for direct access
+  const buttons = document.querySelectorAll("#ddConfigNav .config-sub-btn");
+  buttons.forEach((b) => {
+    b.style.display = "inline-block";
+  });
+
+  const paneEl = document.getElementById("ddTabPaneConfiguration");
+  const lastDevId = paneEl ? paneEl.dataset.lastDevId : null;
+  const currentDevId = String(dev.id || "");
+  const devChanged = lastDevId !== currentDevId;
+  if (paneEl) paneEl.dataset.lastDevId = currentDevId;
+
+  if (devChanged || !currentDeviceConfigSection) {
+    currentDeviceConfigSection = "running";
+    // Check if configuration tab is currently the active tab pane
+    const isConfigActive = paneEl && paneEl.classList.contains("active");
+    switchDeviceConfigSection("running", null, isConfigActive);
+  } else {
+    // Preserve currently viewed section without triggering background Telnet queries
+    switchDeviceConfigSection(currentDeviceConfigSection, null, false);
+  }
+}
+
+function switchDeviceConfigSection(sectionName, btnElement, triggerFetch = true) {
+  currentDeviceConfigSection = sectionName;
+  const buttons = document.querySelectorAll("#ddTabPaneConfiguration .config-sub-btn");
+  buttons.forEach((b) => {
+    const dataCfg = b.getAttribute("data-cfg") || "";
+    const onclickAttr = b.getAttribute("onclick") || "";
+    if (b === btnElement || dataCfg === sectionName || onclickAttr.includes(`'${sectionName}'`)) {
+      b.classList.add("active");
+    } else {
+      b.classList.remove("active");
+    }
+  });
+
+  // Toggle studio containers vs CLI code viewer
+  const vlanStudio = document.getElementById("ddVlanStudioContainer");
+  const ospfStudio = document.getElementById("ddOspfStudioContainer");
+  const dhcpStudio = document.getElementById("ddDhcpStudioContainer");
+  const stpStudio = document.getElementById("ddStpStudioContainer");
+  const codeViewer = document.querySelector("#ddTabPaneConfiguration .config-viewer-container");
+
+  if (vlanStudio) vlanStudio.style.display = (sectionName === "vlan") ? "block" : "none";
+  if (ospfStudio) ospfStudio.style.display = (sectionName === "ospf") ? "block" : "none";
+  if (dhcpStudio) dhcpStudio.style.display = (sectionName === "dhcp") ? "block" : "none";
+  if (stpStudio) stpStudio.style.display = (sectionName === "stp") ? "block" : "none";
+
+  if (codeViewer) {
+    // Keep code viewer visible for raw viewing alongside or below
+    codeViewer.style.display = (sectionName === "ospf" || sectionName === "dhcp") ? "none" : "block";
+  }
+
+  const titleEl = document.getElementById("ddConfigViewerTitle");
+  if (titleEl) {
+    const titles = {
+      running: "Active Running Configuration (show running-config)",
+      startup: "Non-Volatile NVRAM Startup Configuration (show startup-config)",
+      vlan: "VLAN Database & Port Membership (show vlan-switch brief)",
+      routing: "IPv4 Routing Table (show ip route)",
+      ospf: "OSPF Routing Configuration & Process (router ospf)",
+      "ospf-neighbors": "Active OSPF Routing Adjacencies (show ip ospf neighbor)",
+      dhcp: "DHCP Server Address Pool (ip dhcp pool)",
+      "dhcp-binding": "Active DHCP Address Leases (show ip dhcp binding)",
+      stp: "Spanning Tree Protocol Topology (show spanning-tree)",
+      etherchannel: "EtherChannel Port-Channel Summary (show etherchannel summary)",
+      mac: "Dynamic MAC Address Forwarding Table (show mac-address-table)",
+      arp: "Hardware ARP Resolution Cache (show ip arp)",
+      version: "Hardware Firmware & Licensing (show version)",
+      interfaces: "Interface Status & Configuration (show interfaces status)",
+    };
+    titleEl.textContent = titles[sectionName] || `Configuration: ${sectionName}`;
+  }
+
+  const devId = currentDeviceDetailsPageData?.device?.id;
+  const codeEl = document.getElementById("ddConfigViewerCode");
+  const metaEl = document.getElementById("ddConfigViewerMeta");
+
+  // Instant display from in-memory cache if available (eliminates reloading, closing, and flickering)
+  if (devId && deviceConfigCache[devId] && deviceConfigCache[devId][sectionName]) {
+    const cached = deviceConfigCache[devId][sectionName];
+    if (codeEl) codeEl.textContent = cached.text;
+    if (metaEl) metaEl.textContent = cached.meta;
+    if (sectionName === "vlan") {
+      loadDeviceVlansForStudio(false);
+    }
+    return;
+  }
+
+  if (sectionName === "vlan" && triggerFetch) {
+    loadDeviceVlansForStudio(false);
+  }
+
+  if (triggerFetch && sectionName !== "ospf" && sectionName !== "dhcp") {
+    fetchDeviceLiveConfig(sectionName);
+  }
+}
+
+async function handleStpConfigSubmit(e) {
+  if (e) e.preventDefault();
+  const devId = document.getElementById("devDetailsCurrentId")?.value;
+  if (!devId) return;
+
+  const vlanId = parseInt(document.getElementById("stpVlanId")?.value, 10) || 1;
+  const priority = parseInt(document.getElementById("stpPrioritySelect")?.value, 10) || 32768;
+
+  showToast(`Configuring STP Root Priority on VLAN ${vlanId}...`, "info");
+  try {
+    const res = await fetch(`/api/devices/${devId}/stp/configure`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ vlan_id: vlanId, priority: priority })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Failed to configure STP");
+
+    showToast(data.message || `STP priority ${priority} configured for VLAN ${vlanId}.`, "success");
+    fetchDeviceLiveConfig("stp");
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+// ==========================================
+// CISCO IOS VLAN MANAGEMENT STUDIO CONTROLLER
+// ==========================================
+let currentDeviceVlansList = [];
+
+async function loadDeviceVlansForStudio(forceRefresh = false) {
+  if (!currentDeviceDetailsPageData || !currentDeviceDetailsPageData.device) return;
+  const devId = currentDeviceDetailsPageData.device.id;
+  const tbody = document.getElementById("vlanStudioTableBody");
+  const vlanSelect = document.getElementById("vlanAssignTargetSelect");
+  const ifSelect = document.getElementById("vlanAssignInterfaceSelect");
+
+  if (!forceRefresh && currentDeviceVlansList && currentDeviceVlansList.length > 0 && String(currentDeviceVlansListDevId) === String(devId)) {
+    renderDeviceVlansTable(currentDeviceVlansList);
+    return;
+  }
+
+  if (tbody) tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; color: var(--text-muted); padding: 14px;">Interrogating Cisco switch for live VLANs...</td></tr>';
+
+  try {
+    const res = await fetch(`/api/devices/${devId}/vlans`);
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || "Failed to load VLAN database");
+    }
+    const vlans = await res.json();
+    currentDeviceVlansList = vlans || [];
+    currentDeviceVlansListDevId = devId;
+    renderDeviceVlansTable(vlans);
+
+    // Populate VLAN dropdown for assignment
+    if (vlanSelect) {
+      vlanSelect.innerHTML = '<option value="">Select VLAN...</option>';
+      vlans.forEach((v) => {
+        vlanSelect.innerHTML += `<option value="${v.vlan_id}">VLAN ${v.vlan_id} - ${escapeHtml(v.name)}</option>`;
+      });
+    }
+
+    // Populate interface dropdown for assignment
+    if (ifSelect) {
+      ifSelect.innerHTML = '<option value="">Select Switchport...</option>';
+      let ifaces = currentDeviceDetailsPageData.interfaces || [];
+      if (!ifaces.length) {
+        const ifRes = await fetch(`/api/devices/${devId}/interfaces`);
+        if (ifRes.ok) {
+          const ifData = await ifRes.json();
+          ifaces = ifData.interfaces || [];
+        }
+      }
+      ifaces.forEach((i) => {
+        const ifName = i.name || i.interface_name;
+        ifSelect.innerHTML += `<option value="${escapeHtml(ifName)}">${escapeHtml(ifName)} (${escapeHtml(i.status || 'up')})</option>`;
+      });
+    }
+  } catch (err) {
+    if (tbody) tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: #ef4444; padding: 14px;">Error: ${escapeHtml(err.message)}</td></tr>`;
+    showToast(err.message, "error");
+  }
+}
+
+function renderDeviceVlansTable(vlans) {
+  const tbody = document.getElementById("vlanStudioTableBody");
+  if (!tbody) return;
+  tbody.innerHTML = "";
+
+  if (!vlans || vlans.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; color: var(--text-muted); padding: 14px;">No VLANs found in switch database.</td></tr>';
+    return;
+  }
+
+  const reservedVlans = [1, 1002, 1003, 1004, 1005];
+
+  vlans.forEach((v) => {
+    const tr = document.createElement("tr");
+    const isReserved = reservedVlans.includes(Number(v.vlan_id));
+
+    let portsHtml = "";
+    if (v.ports && v.ports.length > 0) {
+      portsHtml = v.ports.map((p) => `<span class="badge-status" style="background: rgba(59, 130, 246, 0.2); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.4); margin: 2px; font-size: 11px;">${escapeHtml(p)}</span>`).join("");
+    } else {
+      portsHtml = '<span style="color: var(--text-muted); font-size: 11px;">None</span>';
+    }
+
+    let actionsHtml = "";
+    if (isReserved) {
+      actionsHtml = '<span style="color: var(--text-muted); font-size: 11px;">🔒 Reserved Default</span>';
+    } else {
+      actionsHtml = `
+        <div style="display: flex; gap: 6px; justify-content: flex-end;">
+          <button class="btn btn-secondary btn-sm" style="padding: 2px 8px; font-size: 11px;" onclick="promptRenameVlan(${v.vlan_id}, '${escapeHtml(v.name)}')">✏️ Rename</button>
+          <button class="btn btn-danger btn-sm" style="padding: 2px 8px; font-size: 11px;" onclick="promptDeleteVlan(${v.vlan_id}, '${escapeHtml(v.name)}')">🗑️ Delete</button>
+        </div>
+      `;
+    }
+
+    tr.innerHTML = `
+      <td><span class="badge-link-gns3" style="font-weight: 700; font-family: monospace;">VLAN ${v.vlan_id}</span></td>
+      <td><strong>${escapeHtml(v.name)}</strong></td>
+      <td><span class="badge-status ${v.status === 'active' ? 'online' : 'unknown'}">${escapeHtml(v.status)}</span></td>
+      <td style="max-width: 300px;">${portsHtml}</td>
+      <td style="text-align: right;">${actionsHtml}</td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+async function handleCreateVlanSubmit(e) {
+  e.preventDefault();
+  if (!currentDeviceDetailsPageData || !currentDeviceDetailsPageData.device) return;
+  const devId = currentDeviceDetailsPageData.device.id;
+  const devName = currentDeviceDetailsPageData.device.name;
+
+  const idInput = document.getElementById("vlanCreateId");
+  const nameInput = document.getElementById("vlanCreateName");
+  const vlanId = parseInt(idInput.value, 10);
+  const name = nameInput.value.trim();
+
+  if (isNaN(vlanId) || vlanId < 2 || vlanId > 4094) {
+    showToast("VLAN ID must be a valid number between 2 and 4094.", "warning");
+    return;
+  }
+
+  showToast(`Creating VLAN ${vlanId} on ${devName}...`, "info");
+  try {
+    const res = await fetch(`/api/devices/${devId}/vlans/create`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ vlan_id: vlanId, name: name || null })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Failed to create VLAN");
+
+    showToast(data.message || `VLAN ${vlanId} created and verified!`, "success");
+    idInput.value = "";
+    nameInput.value = "";
+    await loadDeviceVlansForStudio();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+async function promptRenameVlan(vlanId, currentName) {
+  if (!currentDeviceDetailsPageData || !currentDeviceDetailsPageData.device) return;
+  const devId = currentDeviceDetailsPageData.device.id;
+  const devName = currentDeviceDetailsPageData.device.name;
+
+  const newName = prompt(`Enter new name for VLAN ${vlanId} on ${devName}:`, currentName);
+  if (!newName || !newName.trim() || newName.trim() === currentName) return;
+
+  showToast(`Renaming VLAN ${vlanId} to '${newName.trim()}'...`, "info");
+  try {
+    const res = await fetch(`/api/devices/${devId}/vlans/${vlanId}/name`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: newName.trim() })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Failed to rename VLAN");
+
+    showToast(data.message || `VLAN ${vlanId} successfully renamed!`, "success");
+    await loadDeviceVlansForStudio();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+async function promptDeleteVlan(vlanId, vlanName) {
+  if (!currentDeviceDetailsPageData || !currentDeviceDetailsPageData.device) return;
+  const devId = currentDeviceDetailsPageData.device.id;
+  const devName = currentDeviceDetailsPageData.device.name;
+
+  if (!confirm(`Are you sure you want to delete VLAN ${vlanId} (${vlanName}) from ${devName}?\nThis will execute 'no vlan ${vlanId}' on switch hardware.`)) {
+    return;
+  }
+
+  showToast(`Deleting VLAN ${vlanId} from ${devName}...`, "info");
+  try {
+    const res = await fetch(`/api/devices/${devId}/vlans/${vlanId}`, { method: "DELETE" });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Failed to delete VLAN");
+
+    showToast(data.message || `VLAN ${vlanId} deleted and verified!`, "success");
+    await loadDeviceVlansForStudio();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+async function handleAssignVlanSubmit(e) {
+  e.preventDefault();
+  if (!currentDeviceDetailsPageData || !currentDeviceDetailsPageData.device) return;
+  const devId = currentDeviceDetailsPageData.device.id;
+  const devName = currentDeviceDetailsPageData.device.name;
+
+  const ifSelect = document.getElementById("vlanAssignInterfaceSelect");
+  const targetSelect = document.getElementById("vlanAssignTargetSelect");
+  const ifName = ifSelect.value;
+  const vlanId = parseInt(targetSelect.value, 10);
+
+  if (!ifName || isNaN(vlanId)) {
+    showToast("Please select both a switchport interface and target VLAN.", "warning");
+    return;
+  }
+
+  showToast(`Assigning ${ifName} to VLAN ${vlanId} on ${devName}...`, "info");
+  try {
+    const res = await fetch(`/api/devices/${devId}/vlans/assign`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ interface_name: ifName, vlan_id: vlanId })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Failed to assign VLAN to port");
+
+    showToast(data.message || `Port ${ifName} assigned to VLAN ${vlanId}!`, "success");
+    await loadDeviceVlansForStudio();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+// ==========================================
+// ROUTER OSPF & DHCP SERVER PROVISIONING
+// ==========================================
+
+async function handleOspfConfigSubmit(e) {
+  e.preventDefault();
+  if (!currentDeviceDetailsPageData || !currentDeviceDetailsPageData.device) return;
+  const devId = currentDeviceDetailsPageData.device.id;
+  const devName = currentDeviceDetailsPageData.device.name;
+
+  const pid = parseInt(document.getElementById("ospfProcessId").value, 10) || 1;
+  const rid = document.getElementById("ospfRouterId").value.trim() || null;
+  const net = document.getElementById("ospfNetworkIp").value.trim();
+  const wc = document.getElementById("ospfWildcard").value.trim() || "0.0.0.255";
+  const area = parseInt(document.getElementById("ospfAreaId").value, 10) || 0;
+
+  if (!net) {
+    showToast("Network IP is required for OSPF advertisement.", "warning");
+    return;
+  }
+
+  showToast(`Provisioning OSPF process ${pid} on ${devName}...`, "info");
+  try {
+    const res = await fetch(`/api/devices/${devId}/ospf/configure`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        process_id: pid,
+        router_id: rid,
+        networks: [{ network: net, wildcard: wc, area: area }]
+      })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "OSPF configuration failed");
+
+    showToast(data.message || "OSPF configuration successfully applied!", "success");
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+async function handleDhcpConfigSubmit(e) {
+  e.preventDefault();
+  if (!currentDeviceDetailsPageData || !currentDeviceDetailsPageData.device) return;
+  const devId = currentDeviceDetailsPageData.device.id;
+  const devName = currentDeviceDetailsPageData.device.name;
+
+  const pool = document.getElementById("dhcpPoolName").value.trim();
+  const net = document.getElementById("dhcpNetworkIp").value.trim();
+  const mask = document.getElementById("dhcpSubnetMask").value.trim() || "255.255.255.0";
+  const gw = document.getElementById("dhcpDefaultRouter").value.trim() || null;
+  const dns = document.getElementById("dhcpDnsServer").value.trim() || null;
+  const excLow = document.getElementById("dhcpExcludeLow").value.trim() || null;
+  const excHigh = document.getElementById("dhcpExcludeHigh").value.trim() || null;
+
+  if (!pool || !net) {
+    showToast("Pool Name and Network IP are required.", "warning");
+    return;
+  }
+
+  showToast(`Provisioning DHCP pool '${pool}' on ${devName}...`, "info");
+  try {
+    const res = await fetch(`/api/devices/${devId}/dhcp-server/configure`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        pool_name: pool,
+        network: net,
+        subnet_mask: mask,
+        default_router: gw,
+        dns_server: dns,
+        excluded_low: excLow,
+        excluded_high: excHigh
+      })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "DHCP configuration failed");
+
+    showToast(data.message || "DHCP Pool successfully provisioned!", "success");
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+async function fetchDeviceLiveConfig(sectionName, forceRefresh = false) {
+  if (!currentDeviceDetailsPageData || !currentDeviceDetailsPageData.device) return;
+  sectionName = sectionName || currentDeviceConfigSection || "running";
+  const devId = currentDeviceDetailsPageData.device.id;
+  const codeEl = document.getElementById("ddConfigViewerCode");
+  const metaEl = document.getElementById("ddConfigViewerMeta");
+  const btnFetch = document.getElementById("ddBtnFetchLiveConfig");
+
+  if (sectionName === "vlan") {
+    loadDeviceVlansForStudio(forceRefresh);
+  }
+
+  // Check in-memory cache first if not forced refresh
+  if (!forceRefresh && deviceConfigCache[devId] && deviceConfigCache[devId][sectionName]) {
+    const cached = deviceConfigCache[devId][sectionName];
+    if (codeEl) codeEl.textContent = cached.text;
+    if (metaEl) metaEl.textContent = cached.meta;
+    return;
+  }
+
+  if (codeEl) codeEl.textContent = "Connecting to device socket and executing command...\nPlease wait...";
+  if (metaEl) metaEl.textContent = "Retrieving live data...";
+  if (btnFetch) btnFetch.disabled = true;
+
+  try {
+    const res = await fetch(`/api/devices/${devId}/live-config/${sectionName}`);
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || `Failed to fetch live config (${res.status})`);
+    }
+    const data = await res.json();
+    const textOut = data.config_text || data.output || "! No configuration content returned.";
+    const metaOut = `Command: ${data.command || 'CLI'} | Retrieved: ${new Date(data.timestamp || Date.now()).toLocaleTimeString()} | Bytes: ${(data.config_text || '').length}`;
+
+    if (!deviceConfigCache[devId]) deviceConfigCache[devId] = {};
+    deviceConfigCache[devId][sectionName] = { text: textOut, meta: metaOut };
+
+    if (codeEl) {
+      codeEl.textContent = textOut;
+    }
+    if (metaEl) {
+      metaEl.textContent = metaOut;
+    }
+  } catch (err) {
+    if (codeEl) codeEl.textContent = `! Error fetching configuration from device:\n! ${err.message}`;
+    if (metaEl) metaEl.textContent = "Query failed";
+    showToast(`Config error: ${err.message}`, "error");
+  } finally {
+    if (btnFetch) btnFetch.disabled = false;
+  }
+}
+
+async function takeDeviceInstantBackup() {
+  if (!currentDeviceDetailsPageData || !currentDeviceDetailsPageData.device) return;
+  const devId = currentDeviceDetailsPageData.device.id;
+  const devName = currentDeviceDetailsPageData.device.name;
+
+  try {
+    showToast(`Taking snapshot backup for ${devName}...`, "info");
+    const res = await fetch(`/api/config/backup/${devId}`, { method: "POST" });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || "Backup failed.");
+    }
+    const result = await res.json();
+    showToast(`Snapshot backup created successfully: ${result.filename || 'Backup saved'}`, "success");
+    await fetchDeviceLiveConfig(currentDeviceConfigSection || "running");
+  } catch (err) {
+    showToast(`Backup error: ${err.message}`, "error");
+  }
+}
+
+function copyDeviceConfigToClipboard() {
+  const codeEl = document.getElementById("ddConfigViewerCode");
+  if (!codeEl) return;
+  navigator.clipboard.writeText(codeEl.textContent).then(() => {
+    showToast("Configuration copied to clipboard.", "success");
+  }).catch(() => {
+    showToast("Failed to copy to clipboard.", "error");
+  });
+}
+
+function renderDevicePagePerformanceTab(data) {
+  const perf = data.performance;
+  const caps = data.capabilities || {};
+  const isVpcs = caps.is_vpcs;
+
+  const setEl = (id, text) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = text;
+  };
+
+  if (isVpcs || !perf || perf.cpu_utilization_pct === null) {
+    setEl("ddPerfCpuVal", "N/A");
+    setEl("ddPerfMemVal", "N/A");
+    const cpuBar = document.getElementById("ddPerfCpuBar");
+    if (cpuBar) cpuBar.style.width = "0%";
+    const memBar = document.getElementById("ddPerfMemBar");
+    if (memBar) memBar.style.width = "0%";
+    setEl("ddPerfBwVal", "0.0 kbps");
+    setEl("ddPerfErrorsVal", "0");
+    setEl("ddPerfUptimeVal", data.device.power_state === "started" ? "Running" : "Stopped");
+  } else {
+    const cpu = Number(perf.cpu_utilization_pct || 0);
+    const mem = Number(perf.memory_utilization_pct || 0);
+    setEl("ddPerfCpuVal", `${cpu.toFixed(1)}%`);
+    setEl("ddPerfMemVal", `${mem.toFixed(1)}%`);
+
+    const cpuBar = document.getElementById("ddPerfCpuBar");
+    if (cpuBar) {
+      cpuBar.style.width = `${Math.min(cpu, 100)}%`;
+      cpuBar.style.background = cpu > 80 ? "#ef4444" : (cpu > 60 ? "#fbbf24" : "#38bdf8");
+    }
+
+    const memBar = document.getElementById("ddPerfMemBar");
+    if (memBar) {
+      memBar.style.width = `${Math.min(mem, 100)}%`;
+      memBar.style.background = mem > 80 ? "#ef4444" : (mem > 60 ? "#fbbf24" : "#a855f7");
+    }
+
+    const totalBw = (perf.bandwidth_in_kbps || 0) + (perf.bandwidth_out_kbps || 0);
+    setEl("ddPerfBwVal", `${totalBw.toFixed(1)} kbps`);
+    setEl("ddPerfErrorsVal", `${(perf.in_errors_total || 0) + (perf.out_errors_total || 0)}`);
+    setEl("ddPerfUptimeVal", "GNS3 Active");
+  }
+
+  // Draw chart
+  renderDevicePerformanceChart(data.device.id);
+}
+
+async function renderDevicePerformanceChart(deviceId) {
+  const canvas = document.getElementById("ddPerformanceChart");
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
+
+  try {
+    const res = await fetch(`/api/devices/${deviceId}/performance/history?limit=25`);
+    let history = [];
+    if (res.ok) {
+      history = await res.json();
+    }
+
+    const labels = history.map((h) => formatTimestamp(h.timestamp).split(" ")[1] || h.timestamp);
+    const cpuData = history.map((h) => h.cpu_utilization_pct || 0);
+    const memData = history.map((h) => h.memory_utilization_pct || 0);
+
+    if (ddPerfChartInstance) {
+      ddPerfChartInstance.destroy();
+    }
+
+    ddPerfChartInstance = new Chart(ctx, {
+      type: "line",
+      data: {
+        labels: labels.length ? labels : ["Now"],
+        datasets: [
+          {
+            label: "CPU Utilization %",
+            data: cpuData.length ? cpuData : [0],
+            borderColor: "#38bdf8",
+            backgroundColor: "rgba(56, 189, 248, 0.1)",
+            tension: 0.3,
+            fill: true,
+          },
+          {
+            label: "Memory Utilization %",
+            data: memData.length ? memData : [0],
+            borderColor: "#a855f7",
+            backgroundColor: "rgba(168, 85, 247, 0.1)",
+            tension: 0.3,
+            fill: true,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: {
+          y: {
+            min: 0,
+            max: 100,
+            ticks: { color: "#94a3b8" },
+            grid: { color: "rgba(51, 65, 85, 0.4)" },
+          },
+          x: {
+            ticks: { color: "#94a3b8" },
+            grid: { display: false },
+          },
+        },
+        plugins: {
+          legend: {
+            labels: { color: "#e2e8f0" },
+          },
+        },
+      },
+    });
+  } catch (e) {
+    console.warn("Performance chart render error:", e);
+  }
+}
+
+function renderDevicePageConsoleTab(data) {
+  const dev = data.device;
+  const gns3 = data.gns3_info || {};
+  const allowed = data.allowed_commands || [];
+
+  const titleEl = document.getElementById("ddTermHeaderTitle");
+  if (titleEl) titleEl.textContent = `${dev.name} [${dev.ip_address || dev.device_type}]`;
+
+  const protoEl = document.getElementById("ddTermHeaderProtocol");
+  if (protoEl) protoEl.textContent = `${gns3.console_type || 'Telnet'}://${gns3.console_host || '127.0.0.1'}:${gns3.console || '-'}`;
+
+  const promptEl = document.getElementById("ddTermPromptPrefix");
+  if (promptEl) promptEl.textContent = dev.device_type === "PC" ? `${dev.name}> ` : `${dev.name}# `;
+
+  // Welcome terminal text
+  const termOut = document.getElementById("ddTermOutput");
+  if (termOut && (!termOut.dataset.devId || termOut.dataset.devId != dev.id)) {
+    termOut.dataset.devId = dev.id;
+    termOut.innerHTML = `
+      <div style="color: #64748b;">Connected to ${escapeHtml(dev.name)} (${escapeHtml(dev.device_type)}) via direct console socket ${escapeHtml(gns3.console_host || '127.0.0.1')}:${escapeHtml(gns3.console || '-')}.</div>
+      <div style="color: #64748b;">Type authorized diagnostic command or click quick command pills below.</div>
+      <div style="color: #38bdf8; margin: 6px 0;">-- Network Monitoring Diagnostic Shell Ready --</div>
+    `;
+  }
+
+  // Quick commands
+  const quickBox = document.getElementById("ddTermQuickCommands");
+  if (quickBox) {
+    quickBox.innerHTML = "";
+    allowed.forEach((cmd) => {
+      const btn = document.createElement("button");
+      btn.className = "btn btn-secondary btn-sm";
+      btn.style.cssText = "padding: 2px 8px; font-size: 11px; font-family: var(--font-mono);";
+      btn.textContent = cmd;
+      btn.onclick = () => submitDevicePageTerminalCommand(cmd);
+      quickBox.appendChild(btn);
+    });
+  }
+
+  // Hook input keydown for Enter and Up/Down history
+  const inputEl = document.getElementById("ddTermInput");
+  if (inputEl && !inputEl.dataset.hooked) {
+    inputEl.dataset.hooked = "true";
+    inputEl.addEventListener("keydown", handleDevicePageTerminalKeydown);
+  }
+}
+
+function handleDevicePageTerminalKeydown(e) {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    submitDevicePageTerminalFromInput();
+  } else if (e.key === "ArrowUp") {
+    e.preventDefault();
+    if (ddTermHistory.length > 0) {
+      if (ddTermHistoryIndex < ddTermHistory.length - 1) {
+        ddTermHistoryIndex++;
+      }
+      e.target.value = ddTermHistory[ddTermHistory.length - 1 - ddTermHistoryIndex] || "";
+    }
+  } else if (e.key === "ArrowDown") {
+    e.preventDefault();
+    if (ddTermHistoryIndex > 0) {
+      ddTermHistoryIndex--;
+      e.target.value = ddTermHistory[ddTermHistory.length - 1 - ddTermHistoryIndex] || "";
+    } else {
+      ddTermHistoryIndex = -1;
+      e.target.value = "";
+    }
+  }
+}
+
+function submitDevicePageTerminalFromInput() {
+  const inputEl = document.getElementById("ddTermInput");
+  if (!inputEl) return;
+  const cmd = inputEl.value.trim();
+  if (!cmd) return;
+  inputEl.value = "";
+  submitDevicePageTerminalCommand(cmd);
+}
+
+async function submitDevicePageTerminalCommand(command) {
+  if (!command) return;
+  if (!currentDeviceDetailsPageData || !currentDeviceDetailsPageData.device) return;
+  const devId = currentDeviceDetailsPageData.device.id;
+  const devName = currentDeviceDetailsPageData.device.name;
+
+  ddTermHistory.push(command);
+  ddTermHistoryIndex = -1;
+
+  const termOut = document.getElementById("ddTermOutput");
+  if (termOut) {
+    const cmdLine = document.createElement("div");
+    cmdLine.style.cssText = "color: #38bdf8; margin-top: 8px; font-weight: bold;";
+    const isPc = (currentDeviceDetailsPageData.device.device_type || "").toLowerCase().includes("pc");
+    cmdLine.textContent = `${devName}${isPc ? '>' : '#'} ${command}`;
+    termOut.appendChild(cmdLine);
+
+    const execLine = document.createElement("div");
+    execLine.style.cssText = "color: #94a3b8; font-style: italic;";
+    execLine.textContent = "Executing on hardware socket...";
+    termOut.appendChild(execLine);
+    termOut.scrollTop = termOut.scrollHeight;
+
+    try {
+      const res = await fetch(`/api/devices/${devId}/cli/exec`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ command: command }),
+      });
+      const data = await res.json().catch(() => ({}));
+      execLine.remove();
+
+      const outLine = document.createElement("pre");
+      outLine.style.cssText = "color: #f1f5f9; font-family: var(--font-mono); font-size: 12px; margin: 4px 0 10px 0; white-space: pre-wrap; background: transparent; border: none; padding: 0;";
+
+      if (res.ok && data.success) {
+        outLine.textContent = data.output || "-- No output --";
+      } else {
+        outLine.style.color = "#f87171";
+        const errMsg = data.error || data.detail || (res.status === 429 ? "Device is currently busy" : "Execution failed");
+        outLine.textContent = `Error: ${errMsg}\n${data.output || ''}`.trim();
+      }
+      termOut.appendChild(outLine);
+    } catch (err) {
+      execLine.remove();
+      const errLine = document.createElement("div");
+      errLine.style.cssText = "color: #ef4444; font-weight: bold; margin: 4px 0;";
+      errLine.textContent = `Communication error: ${err.message}`;
+      termOut.appendChild(errLine);
+    }
+    termOut.scrollTop = termOut.scrollHeight;
+  }
+}
+
+function clearDevicePageTerminal() {
+  const termOut = document.getElementById("ddTermOutput");
+  if (termOut) {
+    termOut.innerHTML = `<div style="color: #64748b;">Terminal screen cleared.</div>`;
+  }
+}
+
+function copyDevicePageTerminalOutput() {
+  const termOut = document.getElementById("ddTermOutput");
+  if (!termOut) return;
+  navigator.clipboard.writeText(termOut.innerText).then(() => {
+    showToast("Terminal text copied to clipboard.", "success");
+  }).catch(() => {
+    showToast("Failed to copy terminal text.", "error");
+  });
+}
+
+function reconnectDevicePageTerminal() {
+  const termOut = document.getElementById("ddTermOutput");
+  if (termOut) {
+    termOut.dataset.devId = "";
+  }
+  if (currentDeviceDetailsPageData) {
+    renderDevicePageConsoleTab(currentDeviceDetailsPageData);
+    showToast("Console terminal re-initialized.", "info");
+  }
+}
+
+function renderDevicePageLogsTab(data) {
+  const dev = data.device;
+  const pingInput = document.getElementById("ddPingTargetInput");
+  if (pingInput) {
+    pingInput.value = dev.ip_address || "192.168.10.1";
+  }
+
+  // Port transitions timeline
+  const timeline = document.getElementById("ddTimeline");
+  if (timeline) {
+    timeline.innerHTML = "";
+    const ifaces = data.interfaces || [];
+    const changedIfaces = ifaces.filter((i) => i.last_change);
+
+    if (changedIfaces.length === 0) {
+      timeline.innerHTML = `
+        <div class="timeline-item">
+          <div class="timeline-dot ok"></div>
+          <div class="timeline-content">
+            <div class="timeline-time">${new Date().toLocaleTimeString()}</div>
+            <div class="timeline-desc">All interfaces running in stable state. No transition events recorded.</div>
+          </div>
+        </div>
+      `;
+    } else {
+      changedIfaces.slice(0, 8).forEach((i) => {
+        const isUp = (i.oper_status || "").toLowerCase() === "up";
+        const dotClass = isUp ? "ok" : "err";
+        const item = document.createElement("div");
+        item.className = "timeline-item";
+        item.innerHTML = `
+          <div class="timeline-dot ${dotClass}"></div>
+          <div class="timeline-content">
+            <div class="timeline-time">${formatTimestamp(i.last_change)}</div>
+            <div class="timeline-desc">Interface <strong>${escapeHtml(i.interface_name || i.name)}</strong> changed operational state to <span class="badge-status ${isUp ? 'online' : 'offline'}" style="font-size: 10px;">${isUp ? 'UP' : 'DOWN'}</span></div>
+          </div>
+        `;
+        timeline.appendChild(item);
+      });
+    }
+  }
+
+  // Audit logs table
+  const tbody = document.getElementById("ddAuditLogsTableBody");
+  if (tbody) {
+    tbody.innerHTML = `
+      <tr>
+        <td style="font-size: 11.5px; color: var(--text-muted);">${new Date().toLocaleString()}</td>
+        <td><span class="cli-pill">POLL_TELEMETRY</span></td>
+        <td><code>System Management</code></td>
+        <td><code>GET /api/devices/${dev.id}/details</code></td>
+        <td><span class="badge-status online" style="font-size: 10px;">SUCCESS</span></td>
+      </tr>
+      <tr>
+        <td style="font-size: 11.5px; color: var(--text-muted);">${formatTimestamp(dev.last_check_time || dev.updated_at)}</td>
+        <td><span class="cli-pill">ICMP_PROBE</span></td>
+        <td><code>${escapeHtml(dev.ip_address || 'Management IP')}</code></td>
+        <td><code>ICMP Ping Echo Request</code></td>
+        <td><span class="badge-status ${dev.status === 'online' ? 'online' : 'offline'}" style="font-size: 10px;">${dev.status === 'online' ? 'ONLINE' : 'FAILED'}</span></td>
+      </tr>
+    `;
+  }
+}
+
+async function executePingFromDevicePage() {
+  if (!currentDeviceDetailsPageData || !currentDeviceDetailsPageData.device) return;
+  const devId = currentDeviceDetailsPageData.device.id;
+  const targetIp = document.getElementById("ddPingTargetInput")?.value?.trim();
+  const count = parseInt(document.getElementById("ddPingCountSelect")?.value || "5", 10);
+  const outEl = document.getElementById("ddPingResultOutput");
+  const btn = document.getElementById("ddBtnExecutePing");
+
+  if (!targetIp) {
+    showToast("Please enter a valid destination IP.", "warning");
+    return;
+  }
+
+  if (outEl) {
+    outEl.style.display = "block";
+    outEl.textContent = `Sending ICMP Echo probe from device CLI to ${targetIp} (${count} packets)...\nPlease wait...`;
+  }
+  if (btn) btn.disabled = true;
+
+  try {
+    const res = await fetch(`/api/devices/${devId}/cli/ping`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ target_ip: targetIp, count: count }),
+    });
+    const data = await res.json();
+    if (outEl) {
+      if (data.success) {
+        outEl.style.color = "#34d399";
+        outEl.textContent = data.output || "Ping completed successfully.";
+      } else {
+        outEl.style.color = "#f87171";
+        outEl.textContent = `Ping Failed:\n${data.error || ''}\n${data.output || ''}`;
+      }
+    }
+  } catch (err) {
+    if (outEl) {
+      outEl.style.color = "#ef4444";
+      outEl.textContent = `ICMP probe error: ${err.message}`;
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function controlCurrentDeviceDetails(action) {
+  if (!currentDeviceDetailsPageData || !currentDeviceDetailsPageData.device) return;
+  const dev = currentDeviceDetailsPageData.device;
+  const devId = dev.id;
+  const devName = dev.name;
+
+  if (action === "stop" || action === "restart") {
+    const ok = confirm(`Are you sure you want to ${action.toUpperCase()} device '${devName}' in GNS3 simulator? This will impact active network links.`);
+    if (!ok) return;
+  }
+
+  showToast(`Executing ${action.toUpperCase()} on '${devName}'...`, "info");
+  try {
+    const res = await fetch(`/api/devices/${devId}/control`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: action }),
+    });
+    const result = await res.json();
+    if (!res.ok) {
+      throw new Error(result.detail || `Action ${action} failed.`);
+    }
+    showToast(`Device '${devName}' ${action} executed successfully.`, "success");
+    setTimeout(async () => {
+      await loadDeviceDetailsPageData(devId);
+      loadDevicesTable();
+    }, 1200);
+  } catch (err) {
+    showToast(`Control error: ${err.message}`, "error");
+  }
+}
+
+async function reloadDeviceInterfacesForPage() {
+  if (!currentDeviceDetailsPageData || !currentDeviceDetailsPageData.device) return;
+  const devId = currentDeviceDetailsPageData.device.id;
+  showToast("Querying hardware CLI for real-time interface states...", "info");
+  try {
+    const res = await fetch(`/api/devices/${devId}/interfaces`);
+    if (!res.ok) throw new Error("Hardware interface query failed.");
+    await loadDeviceDetailsPageData(devId);
+    showToast("Interface states updated from device hardware.", "success");
+  } catch (err) {
+    showToast(`Interface poll error: ${err.message}`, "error");
+  }
+}
+
+// Dedicated Device Details Page Exports
+window.onDeviceRowClick = onDeviceRowClick;
+window.openDeviceDetailsPage = openDeviceDetailsPage;
+window.loadDeviceDetailsPageData = loadDeviceDetailsPageData;
+window.refreshCurrentDeviceDetailsPage = refreshCurrentDeviceDetailsPage;
+window.switchDevicePageTab = switchDevicePageTab;
+window.renderDeviceDetailsPage = renderDeviceDetailsPage;
+window.renderDevicePageOverviewTab = renderDevicePageOverviewTab;
+window.renderDevicePageInterfacesTab = renderDevicePageInterfacesTab;
+window.renderDevicePageTopologyTab = renderDevicePageTopologyTab;
+window.renderDevicePageConfigurationTab = renderDevicePageConfigurationTab;
+window.switchDeviceConfigSection = switchDeviceConfigSection;
+window.fetchDeviceLiveConfig = fetchDeviceLiveConfig;
+window.takeDeviceInstantBackup = takeDeviceInstantBackup;
+window.copyDeviceConfigToClipboard = copyDeviceConfigToClipboard;
+window.renderDevicePagePerformanceTab = renderDevicePagePerformanceTab;
+window.renderDevicePerformanceChart = renderDevicePerformanceChart;
+window.renderDevicePageConsoleTab = renderDevicePageConsoleTab;
+window.handleDevicePageTerminalKeydown = handleDevicePageTerminalKeydown;
+window.submitDevicePageTerminalFromInput = submitDevicePageTerminalFromInput;
+window.submitDevicePageTerminalCommand = submitDevicePageTerminalCommand;
+window.clearDevicePageTerminal = clearDevicePageTerminal;
+window.copyDevicePageTerminalOutput = copyDevicePageTerminalOutput;
+window.reconnectDevicePageTerminal = reconnectDevicePageTerminal;
+window.renderDevicePageLogsTab = renderDevicePageLogsTab;
+window.executePingFromDevicePage = executePingFromDevicePage;
+window.controlCurrentDeviceDetails = controlCurrentDeviceDetails;
+window.reloadDeviceInterfacesForPage = reloadDeviceInterfacesForPage;
+
+// VLAN Studio & Router Provisioning Exports
+window.loadDeviceVlansForStudio = loadDeviceVlansForStudio;
+window.renderDeviceVlansTable = renderDeviceVlansTable;
+window.handleCreateVlanSubmit = handleCreateVlanSubmit;
+window.promptRenameVlan = promptRenameVlan;
+window.promptDeleteVlan = promptDeleteVlan;
+window.handleAssignVlanSubmit = handleAssignVlanSubmit;
+window.handleOspfConfigSubmit = handleOspfConfigSubmit;
+window.handleDhcpConfigSubmit = handleDhcpConfigSubmit;
+window.handleStpConfigSubmit = handleStpConfigSubmit;

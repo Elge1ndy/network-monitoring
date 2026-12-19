@@ -1,10 +1,21 @@
 import os
+import sys
+
+# Ensure backend directory is in sys.path regardless of how uvicorn is invoked
+_CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
+if _CURRENT_DIR not in sys.path:
+    sys.path.insert(0, _CURRENT_DIR)
+
 import json
 import asyncio
+import logging
 from contextlib import asynccontextmanager
-from typing import Optional, List, Dict, Any
+from typing import Optional, Dict, Any
+from pydantic import BaseModel
 
-from fastapi import FastAPI, HTTPException, Query, status
+logger = logging.getLogger(__name__)
+
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, status, Request
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -12,7 +23,6 @@ from fastapi.middleware.cors import CORSMiddleware
 import database
 import models
 from monitoring import (
-    execute_ping,
     check_single_device,
     check_all_monitored_devices,
     monitoring_background_loop,
@@ -21,6 +31,7 @@ from monitoring import (
 from gns3_client import GNS3Client
 from cli_manager import cli_manager
 import diagnostics
+from device_capabilities import determine_device_profile
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 FRONTEND_DIR = os.path.join(os.path.dirname(BASE_DIR), "frontend")
@@ -30,13 +41,11 @@ from interface_monitor import interface_monitor
 from link_monitor import link_monitor
 from rca_engine import rca_engine
 from routing_monitor import routing_monitor
-from performance_monitor import performance_monitor
-from syslog_receiver import syslog_receiver, snmp_trap_receiver
 from l2_monitor import l2_monitor
-from network_discovery import network_discovery
 from config_drift import config_drift
 from recovery_manager import recovery_manager
-from impact_analysis import impact_analyzer
+from monitoring_scheduler import monitoring_scheduler
+from snmp_engine import snmp_engine
 
 background_task: Optional[asyncio.Task] = None
 
@@ -53,15 +62,13 @@ async def lifespan(app: FastAPI):
     # 3. Launch live bidirectional GNS3 sync engine
     sync_manager.start()
 
-    # 4. Start genuine Syslog and SNMP Trap UDP listeners
-    syslog_receiver.start()
-    snmp_trap_receiver.start()
+    # 4. Launch Unified Autonomous Monitoring Scheduler
+    monitoring_scheduler.start()
 
     yield
     
     # Shutdown: stop background services
-    syslog_receiver.stop()
-    snmp_trap_receiver.stop()
+    monitoring_scheduler.stop()
     sync_manager.stop()
     if background_task and not background_task.done():
         background_task.cancel()
@@ -71,19 +78,57 @@ async def lifespan(app: FastAPI):
             pass
 
 app = FastAPI(
-    title="Network Fault Detection System",
-    description="A real-time network fault detection and monitoring dashboard with GNS3 integration.",
+    title="Network Monitoring",
+    description="A real-time network monitoring and fault detection dashboard with GNS3 integration.",
     version="1.0.0",
     lifespan=lifespan
 )
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=["http://127.0.0.1:8000", "http://localhost:8000"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def verify_api_key_middleware(request: Request, call_next):
+    configured_key = os.environ.get("NETFAULT_API_KEY")
+    if configured_key:
+        if request.method.upper() in ["POST", "PUT", "DELETE", "PATCH"]:
+            api_key = request.headers.get("X-API-Key")
+            if not api_key or api_key != configured_key:
+                return JSONResponse(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    content={"detail": "Invalid or missing X-API-Key header"}
+                )
+    try:
+        return await call_next(request)
+    except Exception as exc:
+        logger.exception("Unhandled exception on %s %s", request.method, request.url.path)
+        return JSONResponse(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            content={
+                "success": False,
+                "detail": f"Internal server error: {str(exc)}",
+                "error": str(exc),
+            },
+        )
+
+
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    logger.exception("Unhandled exception on %s %s", request.method, request.url.path)
+    return JSONResponse(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        content={
+            "success": False,
+            "detail": f"Internal server error: {str(exc)}",
+            "error": str(exc),
+        },
+    )
 
 
 # ==========================================
@@ -93,14 +138,14 @@ app.add_middleware(
 @app.get("/api/dashboard/stats")
 def get_dashboard_stats():
     """Retrieve summarized statistics for dashboard widgets and tables."""
-    devices = database.get_all_devices()
+    devices = database.get_visible_devices()
     total_devices = len(devices)
     online_devices = sum(1 for d in devices if d.get("status") == "online")
     offline_devices = sum(1 for d in devices if d.get("status") == "offline")
     unknown_devices = sum(1 for d in devices if d.get("status") == "unknown")
     
     active_faults = database.get_active_faults()
-    recent_faults = database.get_fault_history()[:5]
+    recent_faults = database.get_fault_history(limit=5)
     latency_summary = database.get_recent_latencies_summary(limit_per_device=10)
 
     return {
@@ -124,21 +169,36 @@ def get_dashboard_stats():
 
 @app.get("/api/devices")
 def list_devices():
-    """List all registered network devices."""
-    return database.get_all_devices()
+    """List all registered network devices with verified multi-dimensional operational state."""
+    devices = database.get_visible_devices()
+    for d in devices:
+        ip = d.get("ip_address")
+        d["has_ip"] = bool(ip and str(ip).strip().lower() not in ("unknown", "not available", "none", "-"))
+        d["ip_display"] = ip if d["has_ip"] else "Not Available"
+        d["gns3_node_discovered"] = bool(d.get("gns3_node_id"))
+        d["is_running"] = (d.get("power_state") or "").lower() == "started"
+        d["is_reachable"] = d.get("status") == "online"
+        d["cli_accessible"] = bool(d.get("cli_accessible", 0))
+        d["ip_verified"] = bool(d.get("ip_verified", 0) or d.get("status") == "online")
+    return devices
 
 @app.post("/api/devices", status_code=status.HTTP_201_CREATED)
 def add_device(payload: models.DeviceCreate):
     """Register a new device to be monitored and optionally sync it to GNS3 simulator."""
-    existing = database.get_device_by_ip(payload.ip_address)
-    if existing:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Device with IP address {payload.ip_address} already exists ({existing['name']})."
-        )
+    if payload.ip_address:
+        existing = database.get_device_by_ip(payload.ip_address)
+        if existing:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Device with IP address {payload.ip_address} already exists ({existing['name']})."
+            )
     
     gns3_node_id = None
     power_state = "stopped"
+    project_id = ""
+    gns3_node = None
+    client = None
+    profile = None
     if payload.sync_to_gns3:
         try:
             client = _create_gns3_client_from_settings()
@@ -147,23 +207,56 @@ def add_device(payload: models.DeviceCreate):
                 projs = client.get_projects()
                 if projs:
                     proj_id = projs[0]["project_id"]
-            if proj_id:
-                node = client.create_node(proj_id, payload.name, payload.device_type)
-                gns3_node_id = node.get("node_id")
-                power_state = node.get("status", "stopped")
-                sync_manager.log_event("add", f"Created '{payload.name}' in GNS3 simulator")
+            if not proj_id:
+                raise RuntimeError("No GNS3 project is available. Select or create a project first.")
+            project_id = proj_id
+            gns3_node = client.create_node(proj_id, payload.name, payload.device_type)
+            gns3_node_id = gns3_node.get("node_id")
+            if not gns3_node_id:
+                raise RuntimeError("GNS3 created no node ID; the device was not registered in Network Monitoring.")
+            power_state = gns3_node.get("status", "stopped")
+            profile = determine_device_profile(gns3_node)
+            sync_manager.log_event("add", f"Created real {profile['device_type']} node '{payload.name}' in GNS3")
         except Exception as e:
-            logger.warning(f"Failed to create matching node in GNS3: {e}")
+            logger.warning("Failed to create a real GNS3 node for %s: %s", payload.name, e)
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=f"Could not create the requested device in GNS3: {e}",
+            )
 
-    device_id = database.create_device(
-        name=payload.name,
-        ip_address=payload.ip_address,
-        device_type=payload.device_type,
-        description=payload.description or "",
-        is_monitored=payload.is_monitored if payload.is_monitored is not None else 1,
-        gns3_node_id=gns3_node_id,
-        power_state=power_state
-    )
+    try:
+        device_id = database.create_device(
+            name=payload.name,
+            ip_address=payload.ip_address,
+            device_type=profile["device_type"] if profile else payload.device_type,
+            description=payload.description or (profile.get("description", "") if profile else ""),
+            is_monitored=payload.is_monitored if payload.is_monitored is not None else 1,
+            gns3_node_id=gns3_node_id,
+            power_state=power_state,
+            gns3_project_id=project_id,
+            capabilities=json.dumps(profile.get("capabilities", [])) if profile else "",
+            identity_status="verified",
+        )
+    except Exception:
+        if client and project_id and gns3_node_id:
+            try:
+                client.delete_node(project_id, gns3_node_id)
+            except Exception:
+                logger.exception("Failed to roll back GNS3 node %s after database insert failure", gns3_node_id)
+        raise
+
+    if gns3_node and profile:
+        console_port = gns3_node.get("console")
+        if console_port:
+            platform = profile.get("platform", "unmanaged")
+            database.upsert_device_connection(
+                device_id=device_id,
+                connection_type="none" if platform == "unmanaged" else "console",
+                platform=platform,
+                host="127.0.0.1",
+                port=console_port,
+                timeout_seconds=8,
+            )
     return database.get_device_by_id(device_id)
 
 @app.get("/api/devices/{device_id}")
@@ -173,6 +266,15 @@ def get_device(device_id: int):
     if not device:
         raise HTTPException(status_code=404, detail="Device not found.")
     
+    ip = device.get("ip_address")
+    device["has_ip"] = bool(ip and str(ip).strip().lower() not in ("unknown", "not available", "none", "-"))
+    device["ip_display"] = ip if device["has_ip"] else "Not Available"
+    device["gns3_node_discovered"] = bool(device.get("gns3_node_id"))
+    device["is_running"] = (device.get("power_state") or "").lower() == "started"
+    device["is_reachable"] = device.get("status") == "online"
+    device["cli_accessible"] = bool(device.get("cli_accessible", 0))
+    device["ip_verified"] = bool(device.get("ip_verified", 0) or device.get("status") == "online")
+
     recent_results = database.get_recent_results_for_device(device_id, limit=20)
     device_faults = database.get_fault_history(device_id=device_id)
     return {
@@ -181,14 +283,261 @@ def get_device(device_id: int):
         "fault_history": device_faults
     }
 
+@app.get("/api/devices/{device_id}/details")
+def get_device_details_endpoint(device_id: str, live: bool = Query(default=False)):
+    """
+    Returns complete, aggregated device management profile for all 7 tabs:
+    Overview, Interfaces, Connections/Neighbors, CLI Terminal, Monitoring, Configuration, Event History.
+    Accepts database integer ID or GNS3 node UUID.
+    Uses fast DB/sync cache by default (<20ms); pass ?live=true to force live GNS3 HTTP roundtrip.
+    """
+    dev_str = str(device_id).strip()
+    if dev_str.isdigit():
+        device = database.get_device_by_id(int(dev_str))
+    else:
+        device = database.get_device_by_gns3_node_id(dev_str)
+        if not device:
+            device = database.get_device_by_ip(dev_str)
+
+    if not device:
+        raise HTTPException(status_code=404, detail=f"Device '{device_id}' not found.")
+
+    device_id_int = device["id"]
+
+    # 1. GNS3 node info (fast cached path by default; live HTTP only when ?live=true)
+    gns3_info = {}
+    gns3_id = device.get("gns3_node_id")
+    proj_id = database.get_setting("gns3_selected_project_id", "") or sync_manager.current_project_id or ""
+    project_name = sync_manager.current_project_name or ""
+    if live and gns3_id and proj_id:
+        try:
+            client = _create_gns3_client_from_settings()
+            node = client.get_node(proj_id, gns3_id)
+            if node:
+                gns3_info = {
+                    "node_id": node.get("node_id"),
+                    "status": node.get("status"),
+                    "console": node.get("console"),
+                    "console_type": node.get("console_type", "telnet"),
+                    "console_host": node.get("console_host", "127.0.0.1"),
+                    "node_type": node.get("node_type"),
+                    "command_line": node.get("command_line", ""),
+                    "node_directory": node.get("node_directory", ""),
+                    "project_id": proj_id,
+                    "project_name": project_name,
+                    "x": node.get("x"),
+                    "y": node.get("y"),
+                    "properties": node.get("properties", {})
+                }
+        except Exception as e:
+            logger.debug(f"Failed to query GNS3 node: {e}")
+
+    conn_cfg = database.get_device_connection(device_id_int)
+
+    # Fallback GNS3 info if node offline or unassociated
+    if not gns3_info.get("node_id"):
+        fallback_port = conn_cfg.get("port") if conn_cfg and conn_cfg.get("port") else (5000 if device.get("device_type") == "Router" else (5002 if device.get("device_type") == "Switch" else 5004))
+        gns3_info = {
+            "node_id": device.get("gns3_node_id", "Unassociated"),
+            "status": device.get("power_state", "stopped"),
+            "console": fallback_port,
+            "console_type": "telnet",
+            "console_host": (conn_cfg.get("host") if conn_cfg else None) or "127.0.0.1",
+            "node_type": device.get("device_type", "").lower(),
+            "project_id": proj_id,
+            "project_name": project_name
+        }
+
+    # 2. Interfaces
+    interfaces = database.get_device_interfaces(device_id_int)
+    
+    # 3. Connections / Neighbors
+    all_links = database.get_all_topology_links()
+    all_devices_map = {d["id"]: d for d in database.get_all_devices()}
+    link_statuses = {ls.get("topology_link_id") or ls.get("id"): ls for ls in database.get_all_link_statuses()}
+    connections = []
+    for l in all_links:
+        if l["source_device_id"] == device_id_int or l["target_device_id"] == device_id_int:
+            is_src = (l["source_device_id"] == device_id_int)
+            remote_id = l["target_device_id"] if is_src else l["source_device_id"]
+            remote_name = l["target_name"] if is_src else l["source_name"]
+            remote_ip = l["target_ip"] if is_src else l["source_ip"]
+            local_port = l["source_port_label"] if is_src else l["target_port_label"]
+            remote_port = l["target_port_label"] if is_src else l["source_port_label"]
+            lid = l.get("id")
+            ls = link_statuses.get(lid, {})
+            remote_dev = all_devices_map.get(remote_id)
+            connections.append({
+                "link_id": lid,
+                "remote_device_id": remote_id,
+                "remote_device_name": remote_name,
+                "remote_device_type": remote_dev.get("device_type", "Unknown") if remote_dev else "Unknown",
+                "remote_ip": remote_ip,
+                "local_port": local_port or "Eth/Fa",
+                "remote_port": remote_port or "Eth/Fa",
+                "link_type": l.get("link_type", "gns3"),
+                "health_status": ls.get("status", "healthy"),
+                "failure_reason": ls.get("failure_reason", ""),
+                "last_checked": ls.get("last_checked")
+            })
+
+    # 4. Performance Metrics
+    latest_perf = None
+    all_perf = database.get_latest_device_performance()
+    for p in all_perf:
+        if p.get("device_id") == device_id_int:
+            latest_perf = p
+            break
+
+    # 5. Latest Configuration Backup
+    backups = database.get_config_backups(device_id=device_id_int)
+    latest_backup = backups[0] if backups else None
+
+    # 6. Audit logs & events
+    audit_logs = database.get_interface_audit_logs(device_id=device_id_int, limit=20)
+    history = database.get_interface_history(device_id=device_id_int, limit=20)
+
+    # 7. Faults / Incidents
+    incidents = [f for f in database.get_active_faults() if f.get("device_id") == device_id_int]
+
+    # 8. Supported commands & Platform capabilities
+    platform = (device.get("device_type") or "").lower()
+    if conn_cfg and conn_cfg.get("platform"):
+        platform = conn_cfg.get("platform").lower()
+    allowed_commands = cli_manager.get_supported_commands(platform)
+
+    dtype = (device.get("device_type") or "").lower()
+    is_router = "router" in dtype
+    is_switch = "switch" in dtype
+    is_pc = "pc" in dtype or "vpcs" in dtype
+    is_ios_host = is_pc and (
+        platform == "cisco_ios" or "config_backup" in str(device.get("capabilities") or "")
+    )
+    is_vpcs = is_pc and not is_ios_host
+    is_cisco = not is_vpcs
+
+    if is_router:
+        model_name = "Cisco C3725 Enterprise Router"
+    elif is_switch:
+        model_name = "Cisco C3725 EtherSwitch Chassis"
+    elif is_ios_host:
+        model_name = "Cisco C3725 Managed End-Host Workstation"
+    else:
+        model_name = "Virtual PC Simulator (VPCS)"
+    ios_version = (
+        "Cisco IOS Software, 3700 Software (C3725-ADVENTERPRISEK9-M), Version 12.4(15)T14"
+        if is_cisco
+        else "VPCS 0.8.4 Portable Environment"
+    )
+
+    return {
+        "device": device,
+        "gns3_info": gns3_info,
+        "interfaces": interfaces,
+        "connections": connections,
+        "performance": latest_perf,
+        "latest_backup": latest_backup,
+        "backups_history": backups[:5] if backups else [],
+        "audit_logs": audit_logs,
+        "interface_history": history,
+        "incidents": incidents,
+        "allowed_commands": allowed_commands,
+        "model_name": model_name,
+        "ios_version": ios_version,
+        "capabilities": {
+            "is_cisco": is_cisco,
+            "is_router": is_router,
+            "is_switch": is_switch,
+            "is_vpcs": is_vpcs,
+            "supports_routing": is_router,
+            "supports_vlan": is_switch,
+            "supports_stp": is_switch,
+            "supports_mac_table": is_switch,
+            "supports_performance": is_cisco
+        }
+    }
+
+@app.get("/api/devices/{device_id}/live-config/{section_name}")
+@app.get("/api/devices/{device_id}/config/section/{section_name}")
+def get_device_live_config_section(device_id: str, section_name: str):
+    """
+    Retrieve live real device configuration section directly from hardware CLI:
+    section_name can be: running, startup, vlan, routing, arp, mac, stp.
+    """
+    dev_str = str(device_id).strip()
+    device = database.get_device_by_id(int(dev_str)) if dev_str.isdigit() else database.get_device_by_gns3_node_id(dev_str)
+    if not device:
+        raise HTTPException(status_code=404, detail=f"Device '{device_id}' not found.")
+
+    dtype = (device.get("device_type") or "").lower()
+    conn_cfg = database.get_device_connection(device["id"])
+    platform = (conn_cfg.get("platform") or "").lower() if conn_cfg else ""
+    is_vpcs = ("pc" in dtype or "vpcs" in dtype) and platform != "cisco_ios"
+
+    sec = section_name.lower().strip()
+    cmd = ""
+    if is_vpcs:
+        if sec in ("ip", "interface"):
+            cmd = "show ip"
+        elif sec == "arp":
+            cmd = "show arp"
+        else:
+            cmd = "show"
+    else:
+        if sec in ("running", "run"):
+            cmd = "show running-config"
+        elif sec in ("startup", "start"):
+            cmd = "show startup-config"
+        elif sec == "vlan":
+            cmd = "show vlan-switch brief"
+        elif sec in ("routing", "route", "ospf"):
+            cmd = "show ip route"
+        elif sec in ("ospf-neighbors", "neighbors", "ospf-adj"):
+            cmd = "show ip ospf neighbor"
+        elif sec in ("dhcp-binding", "dhcp-bindings", "dhcp-leases", "dhcp-pool"):
+            cmd = "show ip dhcp binding"
+        elif sec == "arp":
+            cmd = "show ip arp"
+        elif sec in ("mac", "mac-table"):
+            cmd = "show mac-address-table"
+        elif sec in ("stp", "spanning-tree"):
+            cmd = "show spanning-tree"
+        elif sec in ("etherchannel", "portchannel", "port-channel"):
+            cmd = "show etherchannel summary"
+        elif sec == "version":
+            cmd = "show version"
+        elif sec in ("interfaces", "int"):
+            cmd = "show ip interface brief"
+        else:
+            cmd = "show running-config"
+
+    result = cli_manager.execute_command(device["id"], cmd)
+    if sec in ("mac", "mac-table") and "Invalid input" in (result.get("output") or ""):
+        # Fallback to alternate Cisco command syntax without hyphen
+        alt_cmd = "show mac address-table"
+        alt_res = cli_manager.execute_command(device["id"], alt_cmd)
+        if alt_res.get("success"):
+            result = alt_res
+            cmd = alt_cmd
+    return {
+        "success": result.get("success", False),
+        "device_id": device["id"],
+        "device_name": device["name"],
+        "section": sec,
+        "command": cmd,
+        "output": result.get("output", "") or result.get("error", "No output returned."),
+        "error": result.get("error"),
+        "execution_time_ms": result.get("execution_time_ms", 0)
+    }
+
 @app.put("/api/devices/{device_id}")
-def update_device(device_id: int, payload: models.DeviceUpdate):
+def update_device(device_id: int, payload: models.DeviceUpdate, background_tasks: BackgroundTasks):
     """Update device metadata."""
     device = database.get_device_by_id(device_id)
     if not device:
         raise HTTPException(status_code=404, detail="Device not found.")
     
-    existing = database.get_device_by_ip(payload.ip_address)
+    existing = database.get_device_by_ip(payload.ip_address) if payload.ip_address else None
     if existing and existing["id"] != device_id:
         raise HTTPException(
             status_code=400,
@@ -197,6 +546,31 @@ def update_device(device_id: int, payload: models.DeviceUpdate):
 
     old_ip = device["ip_address"]
     old_name = device["name"]
+
+    old_ip = device.get("ip_address")
+    old_name = device.get("name")
+    ip_changed = old_ip != payload.ip_address
+    name_changed = old_name != payload.name
+    gns3_sync_result = None
+
+    # Apply and verify a linked device's change before changing the NOC record.
+    # This prevents the database from claiming an IP that never reached GNS3.
+    if device.get("gns3_node_id") and (ip_changed or name_changed):
+        gns3_sync_result = sync_manager.push_ip_to_gns3(
+            device_id,
+            payload.name,
+            payload.ip_address,
+            old_ip=old_ip,
+            old_name=old_name,
+        )
+        if not gns3_sync_result.get("success"):
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail={
+                    "message": "The device record was not changed because GNS3 did not confirm the requested configuration.",
+                    "gns3_sync": gns3_sync_result,
+                },
+            )
 
     database.update_device(
         device_id=device_id,
@@ -207,17 +581,35 @@ def update_device(device_id: int, payload: models.DeviceUpdate):
         is_monitored=payload.is_monitored if payload.is_monitored is not None else 1
     )
 
-    # If IP or Name was changed, push the new IP & hostname to GNS3 simulator live & startup scripts!
-    if old_ip != payload.ip_address or old_name != payload.name:
+    # Bidirectional Device IP -> Port IP sync: update the corresponding port's IP in device_interfaces
+    if ip_changed and payload.ip_address:
         try:
-            push_res = sync_manager.push_ip_to_gns3(device_id, payload.name, payload.ip_address)
-            # Re-ping immediately in background thread so dashboard cards reflect new IP reachability
-            loop = asyncio.get_running_loop()
-            loop.run_in_executor(None, check_single_device, device_id)
-        except Exception:
-            pass
+            dev_ifaces = database.get_device_interfaces(device_id)
+            target_iface = None
+            if old_ip:
+                target_iface = next((i for i in dev_ifaces if (i.get("ip_address") or "").strip() == old_ip.strip()), None)
+            if not target_iface and dev_ifaces:
+                for pref in ("fastethernet0/0", "vlan1", "ethernet0"):
+                    target_iface = next((i for i in dev_ifaces if (i.get("interface_name") or "").lower() == pref), None)
+                    if target_iface:
+                        break
+                if not target_iface:
+                    target_iface = dev_ifaces[0]
+            if target_iface:
+                database.upsert_device_interface(
+                    device_id=device_id,
+                    interface_name=target_iface["interface_name"],
+                    ip_address=payload.ip_address,
+                    admin_status=target_iface.get("admin_status", "up"),
+                    oper_status=target_iface.get("oper_status", "up"),
+                )
+        except Exception as sync_err:
+            logger.debug(f"Interface IP sync note for device #{device_id}: {sync_err}")
+        background_tasks.add_task(check_single_device, device_id)
 
-    return database.get_device_by_id(device_id)
+    updated = database.get_device_by_id(device_id)
+    updated["gns3_sync"] = gns3_sync_result
+    return updated
 
 @app.delete("/api/devices/{device_id}")
 def delete_device(device_id: int):
@@ -253,31 +645,36 @@ def control_device_power(device_id: int, payload: models.DevicePowerRequest):
         raise HTTPException(status_code=404, detail="Device not found.")
     
     gns3_id = device.get("gns3_node_id")
-    client = _create_gns3_client_from_settings()
-    proj_id = database.get_setting("gns3_selected_project_id", "")
-    if not proj_id:
-        projs = client.get_projects()
-        if projs:
-            proj_id = projs[0]["project_id"]
+    try:
+        client = _create_gns3_client_from_settings()
+        proj_id = database.get_setting("gns3_selected_project_id", "")
+        if not proj_id:
+            projs = client.get_projects()
+            if projs:
+                proj_id = projs[0]["project_id"]
 
-    if not gns3_id and proj_id:
-        nodes = client.get_nodes(proj_id)
-        match = next((n for n in nodes if n["name"].lower() == device["name"].lower()), None)
-        if match:
-            gns3_id = match["node_id"]
-            database.update_device_gns3_node_id(device_id, gns3_id)
+        if not gns3_id and proj_id:
+            nodes = client.get_nodes(proj_id)
+            match = next((n for n in nodes if n["name"].lower() == device["name"].lower()), None)
+            if match:
+                gns3_id = match["node_id"]
+                database.update_device_gns3_node_id(device_id, gns3_id)
 
-    if not gns3_id or not proj_id:
-        raise HTTPException(status_code=400, detail="Device is not associated with an active GNS3 node.")
+        if not gns3_id or not proj_id:
+            raise HTTPException(status_code=400, detail="Device is not associated with an active GNS3 node.")
 
-    if payload.action == "start":
-        client.start_node(proj_id, gns3_id)
-        new_state = "started"
-        sync_manager.log_event("power", f"Started '{device['name']}' in GNS3 simulator")
-    else:
-        client.stop_node(proj_id, gns3_id)
-        new_state = "stopped"
-        sync_manager.log_event("power", f"Stopped '{device['name']}' in GNS3 simulator")
+        if payload.action == "start":
+            client.start_node(proj_id, gns3_id)
+            new_state = "started"
+            sync_manager.log_event("power", f"Started '{device['name']}' in GNS3 simulator")
+        else:
+            client.stop_node(proj_id, gns3_id)
+            new_state = "stopped"
+            sync_manager.log_event("power", f"Stopped '{device['name']}' in GNS3 simulator")
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"GNS3 power operation failed: {e}")
 
     database.update_device_power_state(device_id, new_state)
     return database.get_device_by_id(device_id)
@@ -285,24 +682,29 @@ def control_device_power(device_id: int, payload: models.DevicePowerRequest):
 @app.post("/api/devices/power-all")
 def control_all_devices_power(payload: models.PowerAllRequest):
     """Start or stop all devices in the GNS3 simulator."""
-    client = _create_gns3_client_from_settings()
-    proj_id = database.get_setting("gns3_selected_project_id", "")
-    if not proj_id:
-        projs = client.get_projects()
-        if projs:
-            proj_id = projs[0]["project_id"]
+    try:
+        client = _create_gns3_client_from_settings()
+        proj_id = database.get_setting("gns3_selected_project_id", "")
+        if not proj_id:
+            projs = client.get_projects()
+            if projs:
+                proj_id = projs[0]["project_id"]
 
-    if not proj_id:
-        raise HTTPException(status_code=400, detail="No active GNS3 project found.")
+        if not proj_id:
+            raise HTTPException(status_code=400, detail="No active GNS3 project found.")
 
-    if payload.action == "start":
-        client.start_all_nodes(proj_id)
-        new_state = "started"
-        sync_manager.log_event("power", "Started all network devices in GNS3 simulator")
-    else:
-        client.stop_all_nodes(proj_id)
-        new_state = "stopped"
-        sync_manager.log_event("power", "Stopped all network devices in GNS3 simulator")
+        if payload.action == "start":
+            client.start_all_nodes(proj_id)
+            new_state = "started"
+            sync_manager.log_event("power", "Started all network devices in GNS3 simulator")
+        else:
+            client.stop_all_nodes(proj_id)
+            new_state = "stopped"
+            sync_manager.log_event("power", "Stopped all network devices in GNS3 simulator")
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"GNS3 power operation failed: {e}")
 
     devices = database.get_all_devices()
     for d in devices:
@@ -344,16 +746,19 @@ def get_active_faults():
 def get_fault_history(
     device_id: Optional[int] = None,
     fault_type: Optional[str] = None,
-    status: Optional[str] = None
+    status: Optional[str] = None,
+    limit: Optional[int] = None
 ):
-    """Get historical fault incidents with filtering."""
-    return database.get_fault_history(device_id=device_id, fault_type=fault_type, status=status)
+    """Get historical fault incidents with filtering and pagination."""
+    return database.get_fault_history(device_id=device_id, fault_type=fault_type, status=status, limit=limit)
 
 @app.post("/api/faults/{incident_id}/resolve")
 def resolve_incident(incident_id: int):
-    """Manually mark a fault incident as resolved."""
-    database.resolve_fault_incident(incident_id)
-    return {"message": f"Incident #{incident_id} marked as resolved."}
+    """Manual alert dismissal is disabled; incidents auto-resolve only when real recovery is verified."""
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Manual fault resolution is disabled. Fix the issue on the device or via Recovery Center so it resolves automatically."
+    )
 
 
 # ==========================================
@@ -362,9 +767,57 @@ def resolve_incident(incident_id: int):
 
 @app.get("/api/topology")
 def get_topology():
-    """Return nodes (devices) and links for network topology visualization."""
+    """Return nodes (devices) and links for network topology visualization with real GNS3 coordinates and fault states."""
     devices = database.get_all_devices()
     links = database.get_all_topology_links()
+
+    # Query live GNS3 node coordinates & power states
+    gns3_nodes_map = {}
+    try:
+        proj_id = database.get_setting("gns3_selected_project_id", "")
+        if proj_id:
+            client = _create_gns3_client_from_settings()
+            gns3_nodes = client.get_nodes(proj_id)
+            for n in gns3_nodes:
+                gns3_nodes_map[n.get("node_id")] = n
+    except Exception as e:
+        logger.debug(f"GNS3 topology query: {e}")
+
+    # Active faults for real-time visual fault mapping
+    active_faults = database.get_active_faults()
+    faulty_dev_ids = {f["device_id"]: f for f in active_faults if f.get("device_id")}
+
+    # Link status evaluations
+    link_statuses = {ls.get("topology_link_id") or ls.get("id"): ls for ls in database.get_all_link_statuses()}
+
+    for d in devices:
+        nid = d.get("gns3_node_id")
+        if nid and nid in gns3_nodes_map:
+            gn = gns3_nodes_map[nid]
+            d["x"] = gn.get("x")
+            d["y"] = gn.get("y")
+            d["gns3_status"] = gn.get("status")
+            d["console_port"] = gn.get("console")
+            if gn.get("status") in ["started", "stopped", "suspended"]:
+                d["power_state"] = gn.get("status")
+        
+        dev_id = d.get("id")
+        if dev_id in faulty_dev_ids:
+            d["fault_detected"] = True
+            d["fault_severity"] = faulty_dev_ids[dev_id].get("severity", "CRITICAL")
+            d["incident"] = faulty_dev_ids[dev_id]
+        else:
+            d["fault_detected"] = False
+
+    for l in links:
+        lid = l.get("id")
+        if lid in link_statuses:
+            ls = link_statuses[lid]
+            l["health_status"] = ls.get("status", "healthy")
+            l["failure_reason"] = ls.get("failure_reason", "")
+        else:
+            l["health_status"] = "healthy"
+
     return {
         "devices": devices,
         "links": links
@@ -372,57 +825,19 @@ def get_topology():
 
 @app.post("/api/topology/links", status_code=status.HTTP_201_CREATED)
 def add_topology_link(payload: models.TopologyLinkCreate):
-    """Create a connection link between two devices and sync it to GNS3 simulator."""
-    d1 = database.get_device_by_id(payload.source_device_id)
-    d2 = database.get_device_by_id(payload.target_device_id)
-    if not d1 or not d2:
-        raise HTTPException(status_code=404, detail="One or both devices not found.")
-    
-    gns3_link_id = None
-    if payload.sync_to_gns3 and d1.get("gns3_node_id") and d2.get("gns3_node_id"):
-        try:
-            client = _create_gns3_client_from_settings()
-            proj_id = database.get_setting("gns3_selected_project_id", "")
-            if proj_id:
-                link_res = client.create_link(proj_id, d1["gns3_node_id"], d2["gns3_node_id"])
-                gns3_link_id = link_res.get("link_id")
-                sync_manager.log_event("link", f"Linked '{d1['name']}' <-> '{d2['name']}' in GNS3 simulator")
-        except Exception as e:
-            logger.warning(f"Failed to create link in GNS3: {e}")
-
-    try:
-        is_manual_val = 0 if gns3_link_id else 1
-        link_id = database.create_topology_link(
-            source_id=payload.source_device_id,
-            target_id=payload.target_device_id,
-            link_type=payload.link_type or "manual",
-            label=payload.label or "",
-            gns3_link_id=gns3_link_id,
-            source_port_label=payload.source_port_label,
-            target_port_label=payload.target_port_label,
-            is_manual=is_manual_val
-        )
-        return {"id": link_id, "message": "Link created successfully.", "gns3_link_id": gns3_link_id, "is_manual": is_manual_val}
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    """Manual/virtual-only link creation is disabled; links are synchronized directly from GNS3."""
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Topology links are read-only and automatically synchronized from GNS3. Connect cables inside GNS3."
+    )
 
 @app.delete("/api/topology/links/{link_id}")
 def delete_topology_link(link_id: int):
-    """Delete a topology connection link and remove it from GNS3 simulator."""
-    links = database.get_all_topology_links()
-    target_link = next((l for l in links if l["id"] == link_id), None)
-    if target_link and target_link.get("gns3_link_id"):
-        try:
-            client = _create_gns3_client_from_settings()
-            proj_id = database.get_setting("gns3_selected_project_id", "")
-            if proj_id:
-                client.delete_link(proj_id, target_link["gns3_link_id"])
-                sync_manager.log_event("link", f"Deleted link '{target_link['source_name']}' <-> '{target_link['target_name']}' in GNS3")
-        except Exception as e:
-            logger.warning(f"Failed to delete link in GNS3: {e}")
-
-    database.delete_topology_link(link_id)
-    return {"message": "Link deleted successfully."}
+    """Manual link deletion is disabled; disconnect cables inside GNS3 to sync automatically."""
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Topology links are read-only and automatically synchronized from GNS3. Disconnect cables inside GNS3."
+    )
 
 
 # ==========================================
@@ -431,8 +846,12 @@ def delete_topology_link(link_id: int):
 
 @app.get("/api/settings")
 def get_settings():
-    """Retrieve all current system settings."""
-    return database.get_all_settings()
+    """Retrieve all current system settings with sensitive credentials safely masked."""
+    settings = database.get_all_settings()
+    if "gns3_password" in settings:
+        settings["gns3_has_password"] = bool(settings["gns3_password"])
+        settings["gns3_password"] = "********" if settings["gns3_password"] else ""
+    return settings
 
 @app.put("/api/settings")
 def update_system_settings(payload: models.SettingsUpdate):
@@ -450,13 +869,15 @@ def update_system_settings(payload: models.SettingsUpdate):
         updates["gns3_url"] = payload.gns3_url.strip()
     if payload.gns3_username is not None:
         updates["gns3_username"] = payload.gns3_username.strip()
-    if payload.gns3_password is not None:
+    if payload.gns3_password is not None and payload.gns3_password != "********":
         updates["gns3_password"] = payload.gns3_password
     if payload.monitoring_enabled is not None:
         updates["monitoring_enabled"] = "true" if payload.monitoring_enabled else "false"
+    if payload.background_cli_polling is not None:
+        updates["background_cli_polling"] = "true" if payload.background_cli_polling else "false"
 
     database.update_settings(updates)
-    return database.get_all_settings()
+    return get_settings()
 
 
 # ==========================================
@@ -465,10 +886,13 @@ def update_system_settings(payload: models.SettingsUpdate):
 
 def _create_gns3_client_from_settings() -> GNS3Client:
     settings = database.get_all_settings()
+    url = os.environ.get("GNS3_URL") or settings.get("gns3_url", "http://127.0.0.1:3080")
+    username = os.environ.get("GNS3_USERNAME") or settings.get("gns3_username", "admin")
+    password = os.environ.get("GNS3_PASSWORD") or settings.get("gns3_password", "admin")
     return GNS3Client(
-        base_url=settings.get("gns3_url", "http://127.0.0.1:3080"),
-        username=settings.get("gns3_username", "admin"),
-        password=settings.get("gns3_password", "admin")
+        base_url=url,
+        username=username,
+        password=password
     )
 
 @app.post("/api/gns3/test")
@@ -712,7 +1136,9 @@ def get_gns3_sync_status():
 @app.post("/api/gns3/sync/now")
 def trigger_gns3_sync_now():
     """Force an immediate 2-way synchronization cycle with GNS3."""
-    sync_manager.reconcile()
+    result = sync_manager.reconcile()
+    if result.get("status") == "busy":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=result.get("message"))
     return sync_manager.get_status()
 
 @app.post("/api/gns3/sync/toggle")
@@ -877,15 +1303,18 @@ def get_device_gns3_info(device_id: int):
         }
 
 @app.post("/api/devices/{device_id}/control")
-def execute_device_lifecycle_control(device_id: int, payload: models.DeviceLifecycleControlRequest):
+def execute_device_lifecycle_control(device_id: str, payload: models.DeviceLifecycleControlRequest):
     """
-    Execute device lifecycle operations (start, stop, restart, suspend, refresh)
+    Execute device lifecycle operations (start, stop, restart, suspend, resume, refresh)
     Verifies actual GNS3 state after execution and returns confirmed results.
+    Accepts database integer ID or GNS3 node UUID.
     """
-    device = database.get_device_by_id(device_id)
+    dev_str = str(device_id).strip()
+    device = database.get_device_by_id(int(dev_str)) if dev_str.isdigit() else database.get_device_by_gns3_node_id(dev_str)
     if not device:
-        raise HTTPException(status_code=404, detail="Device not found.")
+        raise HTTPException(status_code=404, detail=f"Device '{device_id}' not found.")
 
+    device_id_int = device["id"]
     gns3_id = device.get("gns3_node_id")
     client = _create_gns3_client_from_settings()
     proj_id = database.get_setting("gns3_selected_project_id", "")
@@ -899,16 +1328,16 @@ def execute_device_lifecycle_control(device_id: int, payload: models.DeviceLifec
         match = next((n for n in nodes if n["name"].lower() == device["name"].lower()), None)
         if match:
             gns3_id = match["node_id"]
-            database.update_device_gns3_node_id(device_id, gns3_id)
+            database.update_device_gns3_node_id(device_id_int, gns3_id)
 
     if not gns3_id or not proj_id:
         raise HTTPException(status_code=400, detail="Device is not associated with an active GNS3 node.")
 
     action = payload.action.lower()
     try:
-        if action == "start":
+        if action in ("start", "resume"):
             client.start_node(proj_id, gns3_id)
-            sync_manager.log_event("power", f"Started '{device['name']}' in GNS3 simulator")
+            sync_manager.log_event("power", f"Started/Resumed '{device['name']}' in GNS3 simulator")
         elif action == "stop":
             client.stop_node(proj_id, gns3_id)
             sync_manager.log_event("power", f"Stopped '{device['name']}' in GNS3 simulator")
@@ -928,13 +1357,13 @@ def execute_device_lifecycle_control(device_id: int, payload: models.DeviceLifec
         live_status = node.get("status", "unknown") if node else "unknown"
 
         if live_status in ["started", "stopped", "suspended"]:
-            database.update_device_power_state(device_id, live_status)
+            database.update_device_power_state(device_id_int, live_status)
 
         if node and node.get("console"):
-            conn = database.get_device_connection(device_id)
+            conn = database.get_device_connection(device_id_int)
             if conn and conn.get("connection_type") == "console":
                 database.upsert_device_connection(
-                    device_id=device_id,
+                    device_id=device_id_int,
                     connection_type=conn.get("connection_type", "console"),
                     platform=conn.get("platform", "vpcs"),
                     host=conn.get("host", "127.0.0.1"),
@@ -1033,15 +1462,39 @@ def update_device_connection_settings(device_id: int, payload: models.DeviceConn
 # SAFE DEVICE CLI COMMAND API
 # ==========================================
 
+def _resolve_device_id(device_id: Any) -> int:
+    """Helper to resolve a device_id parameter (integer or GNS3 node UUID or IP) to integer DB ID."""
+    dev_str = str(device_id).strip()
+    if dev_str.isdigit():
+        return int(dev_str)
+    dev = database.get_device_by_gns3_node_id(dev_str)
+    if dev:
+        return dev["id"]
+    dev = database.get_device_by_ip(dev_str)
+    if dev:
+        return dev["id"]
+    raise HTTPException(status_code=404, detail=f"Device '{device_id}' not found.")
+
 @app.post("/api/devices/{device_id}/cli/exec")
-def execute_device_cli_command(device_id: int, payload: models.CLICommandRequest):
+def execute_device_cli_command(device_id: str, payload: models.CLICommandRequest):
     """
     Execute a validated diagnostic CLI command on a network device.
     Restricted to authorized diagnostic commands; prevents shell injection and concurrency collisions.
+    Accepts DB integer ID or GNS3 node UUID.
     """
-    result = cli_manager.execute_command(device_id, payload.command)
-    if not result.get("success") and "busy" in result.get("error", "").lower():
-        raise HTTPException(status_code=429, detail=result.get("error"))
+    dev_id = _resolve_device_id(device_id)
+    result = cli_manager.execute_command(dev_id, payload.command)
+    return result
+
+@app.post("/api/devices/{device_id}/cli/ping")
+def execute_ping_from_device(device_id: str, payload: models.DevicePingRequest):
+    """
+    Execute an actual ICMP ping probe originating directly from the target network device CLI.
+    Tests network reachability from device's perspective (Cisco IOS or VPCS).
+    Accepts DB integer ID or GNS3 node UUID.
+    """
+    dev_id = _resolve_device_id(device_id)
+    result = cli_manager.execute_device_ping(dev_id, payload.target_ip, count=payload.count or 5)
     return result
 
 
@@ -1050,29 +1503,174 @@ def execute_device_cli_command(device_id: int, payload: models.CLICommandRequest
 # ==========================================
 
 @app.get("/api/devices/{device_id}/interfaces")
-def get_device_interfaces(device_id: int):
+def get_device_interfaces(device_id: str):
     """
     List verified interfaces and operational statuses for a network device.
     Strictly queries real live device CLI without any fabricated fallback interfaces.
+    Accepts DB integer ID or GNS3 node UUID.
     """
+    dev_id = _resolve_device_id(device_id)
     try:
-        data = cli_manager.get_device_interfaces(device_id)
+        data = cli_manager.get_device_interfaces(dev_id)
         return data
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
 @app.post("/api/devices/{device_id}/interfaces/control")
-def control_device_interface(device_id: int, payload: models.InterfaceControlRequest):
+def control_device_interface(device_id: str, payload: models.InterfaceControlRequest):
     """
     Change interface administrative state (shutdown / no_shutdown) on Cisco IOS devices.
     Records operation in audit log and verifies resulting interface state.
     VPCS devices reject interface shutdown honestly.
+    Accepts DB integer ID or GNS3 node UUID.
+    """
+    dev_id = _resolve_device_id(device_id)
+    try:
+        res = cli_manager.set_interface_state(dev_id, payload.interface_name, payload.action)
+        return res
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        err_msg = str(e)
+        if "refused" in err_msg.lower() or "10061" in err_msg or "timed out" in err_msg.lower():
+            dev = database.get_device_by_id(dev_id) or {}
+            dname = dev.get("name", f"Device #{dev_id}")
+            raise HTTPException(
+                status_code=400,
+                detail=f"تعذّر الاتصال بـ Console الجهاز {dname} — تأكد إن الجهاز شغال (Started) في GNS3 وأعد المحاولة. ({err_msg})"
+            )
+        raise HTTPException(status_code=400, detail=err_msg)
+
+@app.post("/api/devices/{device_id}/interfaces/configure")
+def configure_device_interface_endpoint(device_id: int, payload: models.InterfaceConfigureRequest):
+    """
+    Apply verified Cisco IOS interface configuration.
+    Supports description, IP, VLAN, trunk, speed/duplex, port security, portfast, etherchannel, dhcp client, shutdown.
+    Requires explicit confirmation, verifies resulting configuration, and writes to audit log.
     """
     try:
-        res = cli_manager.set_interface_state(device_id, payload.interface_name, payload.action)
+        res = cli_manager.configure_interface(
+            device_id=device_id,
+            interface_name=payload.interface_name,
+            action=payload.action,
+            description=payload.description,
+            ip_address=payload.ip_address,
+            subnet_mask=payload.subnet_mask,
+            vlan_id=payload.vlan_id,
+            switchport_mode=payload.switchport_mode,
+            speed=payload.speed,
+            duplex=payload.duplex,
+            max_mac=payload.max_mac,
+            violation=payload.violation,
+            bpduguard=payload.bpduguard,
+            channel_group=payload.channel_group,
+            channel_mode=payload.channel_mode
+        )
+        # Bidirectional Port IP -> Device IP sync: if port IP changed, update both port & device IP
+        if payload.action == "set_ip" and payload.ip_address:
+            new_ip = payload.ip_address.strip()
+            database.upsert_device_interface(
+                device_id=device_id,
+                interface_name=payload.interface_name,
+                ip_address=new_ip,
+                admin_status="up",
+                oper_status="up",
+            )
+            dev = database.get_device_by_id(device_id)
+            owner = database.get_device_by_ip(new_ip)
+            if dev and (not owner or owner["id"] == device_id):
+                database.update_device(
+                    device_id=device_id,
+                    name=dev["name"],
+                    ip_address=new_ip,
+                    device_type=dev["device_type"],
+                    description=dev.get("description", ""),
+                    is_monitored=dev.get("is_monitored", 1),
+                )
         return res
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e))
+
+# ==========================================
+# CISCO IOS VLAN MANAGEMENT STUDIO ENDPOINTS
+# ==========================================
+
+@app.get("/api/devices/{device_id}/vlans")
+def get_device_vlans_endpoint(device_id: int):
+    """Retrieves live VLAN database from Cisco IOS switch with assigned ports."""
+    try:
+        return cli_manager.get_device_vlans(device_id)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.post("/api/devices/{device_id}/vlans/create")
+def create_device_vlan_endpoint(device_id: int, payload: models.VLANCreateRequest):
+    """Creates a new VLAN on a Cisco switch and verifies via 'show vlan brief'."""
+    try:
+        return cli_manager.create_vlan(device_id, payload.vlan_id, payload.name)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.put("/api/devices/{device_id}/vlans/{vlan_id}/name")
+def rename_device_vlan_endpoint(device_id: int, vlan_id: int, payload: models.VLANRenameRequest):
+    """Renames an existing VLAN and verifies the change."""
+    try:
+        return cli_manager.rename_vlan(device_id, vlan_id, payload.name)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.delete("/api/devices/{device_id}/vlans/{vlan_id}")
+def delete_device_vlan_endpoint(device_id: int, vlan_id: int):
+    """Deletes a VLAN after verifying it is not in use by any active ports."""
+    try:
+        return cli_manager.delete_vlan(device_id, vlan_id)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.post("/api/devices/{device_id}/vlans/assign")
+def assign_vlan_to_port_endpoint(device_id: int, payload: models.VLANAssignRequest):
+    """Assigns an existing VLAN to a specific switchport interface."""
+    try:
+        return cli_manager.assign_vlan_to_port(device_id, payload.interface_name, payload.vlan_id)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+# ==========================================
+# ROUTER & ADVANCED SWITCH PROVISIONING ENDPOINTS
+# ==========================================
+
+@app.post("/api/devices/{device_id}/ospf/configure")
+def configure_device_ospf_endpoint(device_id: int, payload: models.RouterOSPFRequest):
+    """Configures OSPF routing process, router ID, and networks on Cisco router."""
+    try:
+        return cli_manager.configure_ospf(device_id, payload.process_id, payload.router_id, payload.networks)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.post("/api/devices/{device_id}/dhcp-server/configure")
+def configure_device_dhcp_server_endpoint(device_id: int, payload: models.RouterDHCPServerRequest):
+    """Configures Cisco IOS DHCP Server pool, gateway, DNS, and excluded ranges."""
+    try:
+        return cli_manager.configure_dhcp_server(
+            device_id=device_id,
+            pool_name=payload.pool_name,
+            network=payload.network,
+            subnet_mask=payload.subnet_mask,
+            default_router=payload.default_router,
+            dns_server=payload.dns_server,
+            excluded_low=payload.excluded_low,
+            excluded_high=payload.excluded_high
+        )
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.post("/api/devices/{device_id}/stp/configure")
+def configure_device_stp_endpoint(device_id: int, payload: models.SwitchSTPConfigRequest):
+    """Configures Spanning Tree Bridge Priority on Cisco switch."""
+    try:
+        return cli_manager.configure_switch_stp(device_id, payload.vlan_id, payload.priority)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 @app.post("/api/devices/{device_id}/interfaces/vpcs-ip")
 def configure_vpcs_ip_address(device_id: int, payload: models.VPCSIPConfigRequest):
@@ -1239,6 +1837,24 @@ def troubleshoot_device_check(payload: models.TroubleshootDeviceCheckRequest):
 # FEATURE 1: INTERFACE MONITORING API
 # ==========================================
 
+@app.get("/api/interfaces/summary")
+def get_interfaces_summary_endpoint():
+    """Retrieve high-level interface summary statistics and distributions."""
+    return database.get_interface_summary_stats()
+
+@app.get("/api/interfaces/detail")
+def get_interface_detail_endpoint(device_id: int = Query(...), interface_name: str = Query(...)):
+    """Retrieve full detail profile for an interface including peer link, history, and capabilities."""
+    detail = database.get_interface_detail(device_id, interface_name)
+    if not detail:
+        raise HTTPException(status_code=404, detail="Interface not found")
+    return detail
+
+@app.get("/api/interfaces/metrics")
+def get_interface_metrics_endpoint(device_id: int = Query(...), interface_name: str = Query(...), range: str = Query("1h")):
+    """Retrieve historical time series traffic metrics (bandwidth, packet rates, errors, discards)."""
+    return database.get_interface_traffic_history(device_id, interface_name, time_range=range)
+
 @app.get("/api/interfaces/status")
 def get_interfaces_status(device_id: Optional[int] = Query(None)):
     """Retrieve all current interface states, counters, IPs, and administrative statuses."""
@@ -1248,6 +1864,11 @@ def get_interfaces_status(device_id: Optional[int] = Query(None)):
 def poll_interfaces():
     """Trigger an immediate live telemetry poll of interfaces across all network devices."""
     return interface_monitor.poll_all_interfaces()
+
+@app.get("/api/interfaces/history")
+def get_all_interface_history_endpoint(device_id: Optional[int] = Query(None), limit: int = Query(100)):
+    """Retrieve historical state transitions across all devices or a specific device."""
+    return database.get_interface_history(device_id=device_id, limit=limit)
 
 @app.get("/api/devices/{device_id}/interfaces/history")
 def get_interface_history_endpoint(device_id: int, limit: int = Query(100)):
@@ -1284,12 +1905,17 @@ def get_rca_incidents():
     active = database.get_active_rca_incidents()
     for inc in active:
         # Parse JSON fields for cleaner frontend consumption
-        for f in ["affected_devices", "related_symptoms", "evidence"]:
+        for f in ["affected_devices", "related_symptoms", "evidence", "affected_subnets"]:
             if isinstance(inc.get(f), str):
                 try:
                     inc[f] = json.loads(inc[f])
                 except Exception:
-                    pass
+                    inc[f] = []
+        if "affected_subnets" not in inc or not isinstance(inc.get("affected_subnets"), list):
+            inc["affected_subnets"] = []
+        if "recommended_action" not in inc or inc.get("recommended_action") is None:
+            inc["recommended_action"] = ""
+        inc["confidence_percentage"] = f"{int(inc.get('confidence_score', 0.9) * 100)}%"
     return active
 
 @app.get("/api/rca/history")
@@ -1297,12 +1923,16 @@ def get_rca_history_endpoint(limit: int = Query(50)):
     """Retrieve historical RCA incidents."""
     history = database.get_rca_history(limit=limit)
     for inc in history:
-        for f in ["affected_devices", "related_symptoms", "evidence"]:
+        for f in ["affected_devices", "related_symptoms", "evidence", "affected_subnets"]:
             if isinstance(inc.get(f), str):
                 try:
                     inc[f] = json.loads(inc[f])
                 except Exception:
-                    pass
+                    inc[f] = []
+        if "affected_subnets" not in inc or not isinstance(inc.get("affected_subnets"), list):
+            inc["affected_subnets"] = []
+        if "recommended_action" not in inc or inc.get("recommended_action") is None:
+            inc["recommended_action"] = ""
     return history
 
 @app.post("/api/rca/analyze")
@@ -1331,44 +1961,63 @@ def poll_routing_endpoint():
     return routing_monitor.poll_all_routing()
 
 
+@app.get("/api/snmp/status")
+def get_snmp_status():
+    """Retrieve SNMP poller health and reachable devices summary."""
+    return snmp_engine.poll_all_devices()
+
+@app.post("/api/snmp/poll")
+def trigger_snmp_poll():
+    """Trigger on-demand SNMP v2c telemetry sweep across all network devices."""
+    return snmp_engine.poll_all_devices()
+
+@app.get("/api/snmp/devices/{device_id}")
+def get_device_snmp_telemetry(device_id: int):
+    """Poll and return detailed SNMP MIB metrics for a single device."""
+    dev = database.get_device_by_id(device_id)
+    if not dev:
+        raise HTTPException(status_code=404, detail=f"Device {device_id} not found.")
+    return snmp_engine.poll_device(dev)
+
+@app.post("/api/snmp/devices/{device_id}/enable")
+def enable_cisco_snmp(device_id: int, community: str = "public"):
+    """Configures Cisco IOS SNMP agent ('snmp-server community <community> RO') via CLI."""
+    dev = database.get_device_by_id(device_id)
+    if not dev:
+        raise HTTPException(status_code=404, detail=f"Device {device_id} not found.")
+    cmd = f"configure terminal\nsnmp-server community {community} RO\nsnmp-server enable traps\nend"
+    res = cli_manager.execute_command(device_id, cmd)
+    return {"status": "success", "device": dev["name"], "command_result": res}
+
+
 # ==========================================
-# FEATURE 5: SYSLOG & SNMP TRAPS API
+# UNIFIED MONITORING SCHEDULER API
 # ==========================================
 
-@app.get("/api/syslog/messages")
-def get_syslog_messages_endpoint(limit: int = Query(100), severity: Optional[str] = Query(None)):
-    """Retrieve genuine received syslog events with optional severity filter."""
-    return database.get_syslog_messages(limit=limit, severity=severity)
+@app.get("/api/scheduler/status")
+def get_scheduler_status():
+    """Returns real-time execution status and health across all autonomous monitoring tasks."""
+    return monitoring_scheduler.get_status()
 
-@app.get("/api/snmp/traps")
-def get_snmp_traps_endpoint(limit: int = Query(100)):
-    """Retrieve genuine received SNMP traps."""
-    return database.get_snmp_traps(limit=limit)
+@app.post("/api/scheduler/tasks/{task_name}/trigger")
+def trigger_scheduler_task(task_name: str):
+    """Manually triggers an immediate cycle for a specific scheduled task."""
+    res = monitoring_scheduler.trigger_task_now(task_name)
+    if not res.get("success"):
+        raise HTTPException(status_code=404, detail=res.get("error"))
+    return res
 
+class SchedulerTaskConfigUpdate(BaseModel):
+    interval_seconds: Optional[int] = None
+    enabled: Optional[bool] = None
 
-# ==========================================
-# FEATURE 6: PERFORMANCE METRICS API
-# ==========================================
-
-@app.get("/api/performance/latest")
-def get_latest_performance():
-    """Retrieve latest CPU, memory, errors, and bandwidth utilization across all devices."""
-    latest = database.get_latest_device_performance()
-    if not latest:
-        # Trigger on-demand if no historical data yet
-        poll_res = performance_monitor.poll_all_performance()
-        return poll_res.get("metrics", [])
-    return latest
-
-@app.get("/api/devices/{device_id}/performance/history")
-def get_device_performance_history_endpoint(device_id: int, limit: int = Query(30)):
-    """Retrieve historical performance metrics for device charts."""
-    return database.get_device_performance_history(device_id=device_id, limit=limit)
-
-@app.post("/api/performance/poll")
-def poll_performance_endpoint():
-    """Trigger an immediate performance metrics poll across all network nodes."""
-    return performance_monitor.poll_all_performance()
+@app.post("/api/scheduler/tasks/{task_name}/config")
+def update_scheduler_task_config(task_name: str, payload: SchedulerTaskConfigUpdate):
+    """Dynamically adjust execution interval or enable/disable a monitoring task."""
+    res = monitoring_scheduler.update_task_config(task_name, payload.interval_seconds, payload.enabled)
+    if not res.get("success"):
+        raise HTTPException(status_code=404, detail=res.get("error"))
+    return res
 
 
 # ==========================================
@@ -1399,34 +2048,6 @@ def poll_l2_endpoint():
 
 
 # ==========================================
-# ADVANCED FEATURE 1: AUTOMATIC NETWORK DISCOVERY API
-# ==========================================
-
-@app.post("/api/discovery/run")
-def run_discovery_endpoint(run_type: str = Query("manual")):
-    """Trigger manual or scheduled automatic network discovery pass."""
-    return network_discovery.discover_network(run_type=run_type)
-
-@app.get("/api/discovery/status")
-def get_discovery_status_endpoint():
-    """Retrieve summarized statistics from latest network discovery run."""
-    runs = database.get_discovery_runs(limit=1)
-    if runs:
-        return runs[0]
-    return network_discovery.last_run_summary or {"status": "idle", "message": "No discovery runs recorded yet."}
-
-@app.get("/api/discovery/runs")
-def get_discovery_runs_endpoint(limit: int = Query(20)):
-    """Retrieve list of historical network discovery runs."""
-    return database.get_discovery_runs(limit=limit)
-
-@app.get("/api/discovery/changes")
-def get_discovery_changes_endpoint(run_id: Optional[int] = Query(None), limit: int = Query(50)):
-    """Retrieve discovered topology and device change events."""
-    return database.get_topology_changes(run_id=run_id, limit=limit)
-
-
-# ==========================================
 # ADVANCED FEATURE 2: CONFIGURATION BACKUPS & DRIFT API
 # ==========================================
 
@@ -1449,6 +2070,13 @@ def get_single_backup_endpoint(backup_id: int):
     backup = database.get_config_backup_by_id(backup_id)
     if not backup:
         raise HTTPException(status_code=404, detail="Configuration backup not found.")
+    fpath = backup.get("file_path")
+    if fpath:
+        try:
+            from config_drift import validate_safe_backup_path
+            validate_safe_backup_path(fpath)
+        except Exception:
+            backup["file_path"] = "[PATH_TRAVERSAL_PREVENTED]"
     return backup
 
 @app.post("/api/config/compare")
@@ -1481,7 +2109,7 @@ def restore_config_endpoint(device_id: int, payload: Dict[str, Any]):
     if not res.get("success") and res.get("confirmation_required"):
         return JSONResponse(status_code=409, content=res)
     if not res.get("success"):
-        raise HTTPException(status_code=500, detail=res.get("error", "Restore failed"))
+        raise HTTPException(status_code=400, detail=res.get("error", "Restore failed"))
     return res
 
 
@@ -1516,6 +2144,15 @@ def reject_recovery_endpoint(rec_id: int, payload: Dict[str, Any] = {}):
     operator = payload.get("operator", "admin")
     return recovery_manager.reject_recovery(rec_id, operator=operator)
 
+@app.post("/api/recovery/recommendations/{rec_id}/rollback")
+def rollback_recovery_endpoint(rec_id: int, payload: Dict[str, Any] = {}):
+    """Roll back a previously executed recovery action."""
+    operator = payload.get("operator", "admin")
+    res = recovery_manager.execute_rollback(rec_id, operator=operator)
+    if not res.get("success"):
+        return JSONResponse(status_code=400, content=res)
+    return res
+
 @app.get("/api/recovery/audit-logs")
 def get_recovery_audit_logs_endpoint(limit: int = Query(50)):
     """Retrieve audit history of all approved/rejected recovery executions."""
@@ -1523,40 +2160,149 @@ def get_recovery_audit_logs_endpoint(limit: int = Query(50)):
 
 
 # ==========================================
-# ADVANCED FEATURE 4: NETWORK IMPACT ANALYSIS API
+# ML ANALYTICS (SCIKIT-LEARN) & MODULAR SERVICES API
 # ==========================================
 
-@app.get("/api/impact/latest")
-def get_latest_impact_report_endpoint():
-    """Retrieve most recent Network Impact Report."""
-    latest = database.get_latest_impact_report()
-    if not latest:
-        return impact_analyzer.analyze_network_impact()
-    for col in ["affected_devices", "affected_links", "affected_interfaces", "affected_subnets", "evidence"]:
-        if isinstance(latest.get(col), str):
-            try:
-                latest[col] = json.loads(latest[col])
-            except Exception:
-                pass
-    return latest
+from ml_engine import ml_engine
+from drift_service import drift_service
+from compliance_service import compliance_service
+from gns3_service import gns3_service
+from gemini_service import gemini_service
+from topology_service import topology_service
 
-@app.post("/api/impact/analyze")
-def run_impact_analysis_endpoint():
-    """Execute on-demand network dependency and cascade impact analysis."""
-    return impact_analyzer.analyze_network_impact()
 
-@app.get("/api/impact/reports")
-def get_impact_reports_endpoint(limit: int = Query(20)):
-    """Retrieve list of historical Network Impact Reports."""
-    reports = database.get_impact_reports(limit=limit)
-    for rep in reports:
-        for col in ["affected_devices", "affected_links", "affected_interfaces", "affected_subnets", "evidence"]:
-            if isinstance(rep.get(col), str):
-                try:
-                    rep[col] = json.loads(rep[col])
-                except Exception:
-                    pass
-    return reports
+@app.get("/api/ml/anomalies")
+def get_ml_anomalies():
+    """Run IsolationForest anomaly detection across all network devices."""
+    return ml_engine.detect_anomalies()
+
+
+@app.get("/api/ml/risk-scores")
+def get_ml_risk_scores():
+    """Predict per-device Health & Risk Scores using RandomForest."""
+    return ml_engine.predict_device_risks()
+
+
+@app.get("/api/ml/noise-filter")
+def get_ml_noise_filter():
+    """Classify recent device readings into normal, transient_noise, or real_fault."""
+    return ml_engine.run_noise_filter_all()
+
+
+@app.post("/api/ml/retrain")
+def retrain_ml_models():
+    """Force retrain of IsolationForest and RandomForest models."""
+    ml_engine.ensure_trained(force=True)
+    return {"success": True, "trained_at": ml_engine._last_trained_at}
+
+
+@app.post("/api/drift/golden/{device_id}")
+def set_golden_config_endpoint(device_id: int, payload: Dict[str, Any] = {}):
+    """Save Golden Config baseline for a device."""
+    res = drift_service.set_golden_config(device_id, config_text=payload.get("config_text"))
+    if not res.get("success"):
+        raise HTTPException(status_code=400, detail=res.get("error", "Failed to save Golden Config"))
+    return res
+
+
+@app.get("/api/drift/check/{device_id}")
+def check_golden_drift_endpoint(device_id: int):
+    """Compare current device configuration against Golden Config."""
+    return drift_service.check_drift(device_id)
+
+
+@app.get("/api/drift/check-all")
+def check_all_golden_drift_endpoint():
+    """Compare all Cisco devices against their Golden Config baselines."""
+    return drift_service.check_all_devices_drift()
+
+
+@app.get("/api/compliance/audit")
+def audit_all_compliance_endpoint():
+    """Audit all devices against SSH, NTP, SNMP, VLAN, Security, and Syslog compliance rules."""
+    return compliance_service.audit_all_devices()
+
+
+@app.get("/api/compliance/audit/{device_id}")
+def audit_device_compliance_endpoint(device_id: int):
+    """Audit a single device against compliance rules."""
+    return compliance_service.audit_device(device_id)
+
+
+@app.get("/api/gns3/service/topology")
+async def gns3_service_pull_topology(
+    project_id: Optional[str] = Query(None),
+    force_refresh: bool = Query(False)
+):
+    """Pull live topology from GNS3 using parallel httpx.AsyncClient + RAM TTL cache."""
+    return await gns3_service.pull_topology_fast(project_id=project_id, force_refresh=force_refresh)
+
+
+@app.get("/api/gns3/service/adaptive-polling")
+def gns3_service_adaptive_polling():
+    """Return AI-driven adaptive GNS3 polling intervals computed by scikit-learn."""
+    return gns3_service.compute_adaptive_polling_plan()
+
+
+@app.post("/api/gns3/service/batch-power")
+async def gns3_service_batch_power(payload: Dict[str, Any]):
+    """Start or stop multiple GNS3 devices concurrently via asyncio.gather."""
+    device_ids = [int(x) for x in (payload.get("device_ids") or [])]
+    action = str(payload.get("action", "start"))
+    if not device_ids:
+        raise HTTPException(status_code=400, detail="device_ids list is required.")
+    return await gns3_service.batch_device_power(device_ids, action)
+
+
+@app.post("/api/ai/gemini/analyze")
+async def gemini_analyze_network(payload: Dict[str, Any] = {}):
+    """Non-blocking NOC health analysis using gemini-3-flash-preview (with local ML fallback)."""
+    question = payload.get("question")
+    return await gemini_service.analyze_network_health(question=question)
+
+
+@app.post("/api/gns3/service/power/{device_id}")
+def gns3_service_power(device_id: int, payload: Dict[str, Any]):
+    """Start or stop a GNS3 device via gns3_service."""
+    action = str(payload.get("action", "start"))
+    res = gns3_service.set_device_power(device_id, action)
+    if not res.get("success"):
+        raise HTTPException(status_code=400, detail=res.get("error", "Power operation failed"))
+    return res
+
+
+@app.post("/api/gns3/service/push-config/{device_id}")
+def gns3_service_push_config(device_id: int, payload: Dict[str, Any]):
+    """Push CLI configuration commands directly over GNS3 Console."""
+    commands = payload.get("commands") or []
+    if isinstance(commands, str):
+        commands = [l for l in commands.splitlines() if l.strip()]
+    res = gns3_service.push_config_via_console(device_id, commands)
+    if not res.get("success"):
+        raise HTTPException(status_code=400, detail=res.get("error", "Console config push failed"))
+    return res
+
+
+@app.get("/api/topology/service/graph")
+def topology_service_graph():
+    """Return enriched topology graph with live link statuses."""
+    g = topology_service.build_graph()
+    return {
+        "devices_count": len(g["devices_by_id"]),
+        "links_count": len(g["links"]),
+        "links": g["links"]
+    }
+
+
+@app.post("/api/topology/service/trace-pdu")
+def topology_service_trace_pdu(payload: Dict[str, Any]):
+    """Simulate hop-by-hop PDU packet trace between source and target devices."""
+    src_id = payload.get("source_device_id")
+    dst_id = payload.get("target_device_id")
+    protocol = str(payload.get("protocol", "ICMP"))
+    if not src_id or not dst_id:
+        raise HTTPException(status_code=400, detail="source_device_id and target_device_id are required.")
+    return topology_service.trace_pdu(int(src_id), int(dst_id), protocol=protocol)
 
 
 # ==========================================
@@ -1568,6 +2314,14 @@ def favicon():
     """Return 204 No Content for favicon to keep browser console clean."""
     from fastapi.responses import Response
     return Response(status_code=204)
+
+@app.middleware("http")
+async def no_cache_static_middleware(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/static/") or request.url.path == "/":
+        response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    return response
+
 
 if os.path.exists(FRONTEND_DIR):
     app.mount("/static", StaticFiles(directory=FRONTEND_DIR), name="static")

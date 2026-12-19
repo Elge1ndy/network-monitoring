@@ -6,7 +6,6 @@ and device power states. Generates and resolves link failure incidents automatic
 """
 
 import logging
-from datetime import datetime
 from typing import Dict, Any, List, Optional
 
 import database
@@ -66,6 +65,49 @@ class LinkMonitor:
 
         src_dev = database.get_device_by_id(src_id)
         dst_dev = database.get_device_by_id(dst_id)
+
+        # GNS3 topology sync is authoritative about a deliberately removed cable.
+        # Keep that failed state until a later sync confirms the cable is back;
+        # otherwise an interface poll with missing/stale data would clear the alert.
+        if link.get("link_type") == "gns3" or link.get("gns3_link_id"):
+            with database.get_db_connection() as conn:
+                row = conn.execute(
+                    "SELECT status, failure_reason FROM link_status WHERE topology_link_id = ? ORDER BY id DESC LIMIT 1;",
+                    (link_id,),
+                ).fetchone()
+            if row and row["status"] == "failed" and str(row["failure_reason"] or "").startswith("GNS3 cable was removed"):
+                return {
+                    "link_id": link_id,
+                    "source_device": src_name,
+                    "source_interface": link.get("source_port_label") or "Port",
+                    "target_device": dst_name,
+                    "target_interface": link.get("target_port_label") or "Port",
+                    "status": "failed",
+                    "failure_reason": row["failure_reason"],
+                    "evidence": ["GNS3 topology confirms that the cable is absent."],
+                }
+
+        if any((d or {}).get("power_state") == "stopped" for d in (src_dev, dst_dev)):
+            reason = "Endpoint node stopped; cable health cannot be verified."
+            database.upsert_link_status(
+                topology_link_id=link_id,
+                source_device_id=src_id,
+                source_interface=link.get("source_port_label") or "Port",
+                target_device_id=dst_id,
+                target_interface=link.get("target_port_label") or "Port",
+                status="unknown",
+                failure_reason=reason,
+            )
+            return {
+                "link_id": link_id,
+                "source_device": src_name,
+                "source_interface": link.get("source_port_label") or "Port",
+                "target_device": dst_name,
+                "target_interface": link.get("target_port_label") or "Port",
+                "status": "unknown",
+                "failure_reason": reason,
+                "evidence": [reason],
+            }
 
         src_port_hint = link.get("source_port_label") or link.get("label", "").split("<->")[0].strip()
         dst_port_hint = link.get("target_port_label") or (link.get("label", "").split("<->")[1].strip() if "<->" in link.get("label", "") else "")

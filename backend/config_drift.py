@@ -11,15 +11,28 @@ import difflib
 import hashlib
 import logging
 from datetime import datetime
-from typing import Dict, Any, List, Optional, Tuple
+from typing import Dict, Any
 
 import database
 from cli_manager import cli_manager
+from device_capabilities import validate_device_capability
 
 logger = logging.getLogger("config_drift")
 
 BACKUP_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "backups")
 os.makedirs(BACKUP_DIR, exist_ok=True)
+
+
+def validate_safe_backup_path(file_path: str) -> str:
+    """
+    Validates that a backup file path resolves strictly within the authorized BACKUP_DIR.
+    Prevents directory traversal attacks (e.g. ../../etc/passwd).
+    """
+    real_backup_dir = os.path.realpath(BACKUP_DIR)
+    real_path = os.path.realpath(file_path)
+    if not (real_path == real_backup_dir or real_path.startswith(real_backup_dir + os.sep)):
+        raise ValueError(f"Security error: '{file_path}' attempts path traversal outside authorized backup directory.")
+    return real_path
 
 
 def clean_cisco_config(raw_config: str) -> str:
@@ -49,10 +62,60 @@ def clean_cisco_config(raw_config: str) -> str:
 
 def sanitize_sensitive_config(config_text: str) -> str:
     """
-    Preserves security by masking cleartext credentials before storing/logging if present.
+    Preserves security by masking cleartext credentials and secret keys before storing/logging:
+    - enable secret / enable password (including type 5, 8, 9, 7, 0)
+    - username <user> [privilege <lvl>] [secret|password] [<type>] <secret>
+    - line password [0|7] <val>
+    - secret [0|5|7|8|9] <val>
+    - snmp-server community <val> [RO|RW]
+    - ip ospf message-digest-key <id> md5 <val>
+    - ip ospf authentication-key <val>
+    - standby [id] authentication [md5 key-string] <val>
+    - crypto isakmp key <val> address ...
+    - crypto ikev2 keyring ...
+    - tacacs-server key [0|7] <val>
+    - radius-server key [0|7] <val>
+    - key-string [0|7] <val>
+    - neighbor <ip> password <val>
+    - ntp authentication-key <id> md5 <val>
     """
-    masked = re.sub(r"(password\s+)(\S+)", r"\1********", config_text, flags=re.IGNORECASE)
-    masked = re.sub(r"(secret\s+\d+\s+)(\S+)", r"\1********", masked, flags=re.IGNORECASE)
+    if not config_text:
+        return ""
+
+    patterns = [
+        # enable secret / enable password
+        (r"(enable\s+secret(?:\s+\d+)?\s+)(\S+)", r"\g<1>********"),
+        (r"(enable\s+password(?:\s+\d+)?\s+)(\S+)", r"\g<1>********"),
+        # username <name> [privilege <num>] secret/password [<type>] <secret>
+        (r"(username\s+\S+(?:\s+privilege\s+\d+)?\s+(?:secret|password)(?:\s+\d+)?\s+)(\S+)", r"\g<1>********"),
+        # line / interface passwords
+        (r"(\bpassword(?:\s+[07])?\s+)(\S+)", r"\g<1>********"),
+        (r"(\bsecret(?:\s+[0-9])?\s+)(\S+)", r"\g<1>********"),
+        # SNMP community strings
+        (r"(snmp-server\s+community\s+)(\S+)", r"\g<1>********"),
+        # OSPF authentication keys
+        (r"(ip\s+ospf\s+message-digest-key\s+\d+\s+md5(?:\s+[07])?\s+)(\S+)", r"\g<1>********"),
+        (r"(ip\s+ospf\s+authentication-key(?:\s+[07])?\s+)(\S+)", r"\g<1>********"),
+        # HSRP / VRRP authentication
+        (r"(standby(?:\s+\d+)?\s+authentication(?:\s+md5\s+key-string(?:\s+[07])?)?\s+)(\S+)", r"\g<1>********"),
+        # IPSec / ISAKMP pre-shared keys
+        (r"(crypto\s+isakmp\s+key(?:\s+[07])?\s+)(\S+)", r"\g<1>********"),
+        (r"(crypto\s+ikev2\s+keyring\s+\S+\s+pre-shared-key\s+local(?:\s+[07])?\s+)(\S+)", r"\g<1>********"),
+        # TACACS / RADIUS keys
+        (r"(tacacs-server\s+key(?:\s+[07])?\s+)(\S+)", r"\g<1>********"),
+        (r"(radius-server\s+key(?:\s+[07])?\s+)(\S+)", r"\g<1>********"),
+        # Key-chain key-string
+        (r"(key-string(?:\s+[07])?\s+)(\S+)", r"\g<1>********"),
+        # BGP neighbor password
+        (r"(neighbor\s+\S+\s+password(?:\s+[07])?\s+)(\S+)", r"\g<1>********"),
+        # NTP authentication key
+        (r"(ntp\s+authentication-key\s+\d+\s+md5\s+)(\S+)", r"\g<1>********"),
+    ]
+
+    masked = config_text
+    for pattern, replacement in patterns:
+        masked = re.sub(pattern, replacement, masked, flags=re.IGNORECASE)
+
     return masked
 
 
@@ -96,24 +159,40 @@ def analyze_config_differences(config_a: str, config_b: str, label_a: str = "Bas
                 action = "Administrative shutdown added" if line.startswith("+") else "Interface un-shutdown (no shutdown)"
                 changes_summary.append(f"{action} in {current_section}")
 
-            # 2. IP Address changes
+            # 2. Hostname changes
+            elif text.startswith("hostname "):
+                categories.add("hostname")
+                changes_summary.append(f"Hostname changed to '{text[9:].strip()}'")
+
+            # 3. IP Address changes
             elif text.startswith("ip address "):
                 categories.add("ip_addresses")
                 action = "IP configured" if line.startswith("+") else "IP removed"
                 changes_summary.append(f"{action} '{text}' in {current_section}")
 
-            # 3. VLAN / Switchport changes
+            # 4. VLAN / Switchport changes
             elif "vlan" in text or text.startswith("switchport "):
                 categories.add("vlans")
                 changes_summary.append(f"VLAN change '{text}' in {current_section}")
 
-            # 4. Routing changes (OSPF, EIGRP, static routes)
+            # 5. Routing changes (OSPF, EIGRP, static routes, BGP, RIP)
             elif (text.startswith("router ospf") or text.startswith("router eigrp") or 
+                  text.startswith("router bgp") or text.startswith("router rip") or
                   text.startswith("network ") or text.startswith("ip route")):
                 categories.add("routing")
                 changes_summary.append(f"Routing change '{text}'")
 
-            # 5. General Interface configuration changes
+            # 6. Access Control Lists (ACLs)
+            elif text.startswith("access-list") or text.startswith("ip access-list"):
+                categories.add("acls")
+                changes_summary.append(f"Access list change '{text}'")
+
+            # 7. SSH and VTY security configuration
+            elif text.startswith("ip ssh") or text.startswith("crypto key") or "transport input" in text or text.startswith("line vty"):
+                categories.add("ssh")
+                changes_summary.append(f"SSH/VTY management configuration '{text}'")
+
+            # 8. General Interface configuration changes
             elif current_section.startswith("interface "):
                 categories.add("interfaces")
                 changes_summary.append(f"Interface setting '{text}' in {current_section}")
@@ -137,23 +216,32 @@ class ConfigDriftEngine:
     def backup_device_config(self, device_id: int) -> Dict[str, Any]:
         """
         Takes a genuine configuration backup of a Cisco device:
-        1. Executes 'show running-config' via cli_manager
-        2. Computes sha256 checksum and file size
-        3. Saves configuration file to disk and SQLite config_backups
-        4. Compares against the previous backup to detect drift automatically
+        1. Validates device identity and capabilities
+        2. Executes 'show running-config' via cli_manager
+        3. Sanitizes all sensitive credentials before saving
+        4. Computes sha256 checksum and file size on sanitized content
+        5. Saves sanitized configuration file to disk and SQLite config_backups
+        6. Compares against the previous backup to detect drift automatically
         """
         device = database.get_device_by_id(device_id)
         if not device:
             return {"success": False, "error": f"Device #{device_id} not found"}
 
         dev_name = device["name"]
-        dev_type = (device.get("device_type") or "").lower()
 
-        # VPCS devices do not have Cisco running-config; use startup script if available
-        if "vpcs" in dev_type or "pc" in dev_type:
+        # 1. Identity validation
+        if device.get("identity_status") == "deleted_in_gns3":
             return {
                 "success": False,
-                "error": f"Device '{dev_name}' is a VPCS PC (Cisco running-config backups only supported on Cisco IOS routers/switches)"
+                "error": f"Device '{dev_name}' is deleted in GNS3. Configuration backup blocked."
+            }
+
+        # 2. Capability validation
+        cap_check = validate_device_capability(device, "cisco_ios")
+        if not cap_check["allowed"]:
+            return {
+                "success": False,
+                "error": f"Configuration backup not supported on '{dev_name}': {cap_check['reason']}"
             }
 
         res = cli_manager.execute_command(device_id, "show running-config")
@@ -167,17 +255,20 @@ class ConfigDriftEngine:
         cleaned = clean_cisco_config(raw_config)
         sanitized = sanitize_sensitive_config(cleaned)
 
-        # Checksum & File Path
-        checksum = hashlib.sha256(cleaned.encode("utf-8")).hexdigest()
-        size_bytes = len(cleaned.encode("utf-8"))
+        # Checksum & File Path strictly on sanitized configuration
+        checksum = hashlib.sha256(sanitized.encode("utf-8")).hexdigest()
+        size_bytes = len(sanitized.encode("utf-8"))
         timestamp_str = datetime.now().strftime("%Y%m%d_%H%M%S")
-        filename = f"{dev_name}_{timestamp_str}_{checksum[:8]}.cfg"
+        safe_dev_name = re.sub(r"[^A-Za-z0-9_\-]", "_", dev_name)
+        filename = f"{safe_dev_name}_{timestamp_str}_{checksum[:8]}.cfg"
         file_path = os.path.join(BACKUP_DIR, filename)
 
-        with open(file_path, "w", encoding="utf-8") as f:
-            f.write(cleaned)
+        validate_safe_backup_path(file_path)
 
-        # Record in database
+        with open(file_path, "w", encoding="utf-8") as f:
+            f.write(sanitized)
+
+        # Record in database strictly sanitized
         backup_id = database.record_config_backup(
             device_id=device_id,
             device_name=dev_name,
@@ -185,8 +276,8 @@ class ConfigDriftEngine:
             file_path=file_path,
             config_size=size_bytes,
             checksum=checksum,
-            details=f"Backup completed at {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
-            config_text=cleaned,
+            details=f"Secure sanitized backup completed at {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
+            config_text=sanitized,
             result_status="success"
         )
 
@@ -196,12 +287,17 @@ class ConfigDriftEngine:
         if len(existing_backups) >= 2:
             prev_backup = existing_backups[1]  # The backup immediately preceding this one
             prev_config = prev_backup.get("config_text") or ""
-            if not prev_config and prev_backup.get("file_path") and os.path.exists(prev_backup["file_path"]):
-                with open(prev_backup["file_path"], "r", encoding="utf-8") as f:
-                    prev_config = f.read()
+            if not prev_config and prev_backup.get("file_path"):
+                try:
+                    v_prev_path = validate_safe_backup_path(prev_backup["file_path"])
+                    if os.path.exists(v_prev_path):
+                        with open(v_prev_path, "r", encoding="utf-8") as f:
+                            prev_config = f.read()
+                except Exception:
+                    pass
 
             drift_res = analyze_config_differences(
-                prev_config, cleaned,
+                prev_config, sanitized,
                 label_a=f"Backup #{prev_backup['id']} ({prev_backup['timestamp']})",
                 label_b=f"Backup #{backup_id} ({datetime.now().isoformat()})"
             )
@@ -240,14 +336,24 @@ class ConfigDriftEngine:
             return {"success": False, "error": "One or both backup snapshots were not found."}
 
         cfg1 = b1.get("config_text") or ""
-        if not cfg1 and b1.get("file_path") and os.path.exists(b1["file_path"]):
-            with open(b1["file_path"], "r", encoding="utf-8") as f:
-                cfg1 = f.read()
+        if not cfg1 and b1.get("file_path"):
+            try:
+                v_path1 = validate_safe_backup_path(b1["file_path"])
+                if os.path.exists(v_path1):
+                    with open(v_path1, "r", encoding="utf-8") as f:
+                        cfg1 = f.read()
+            except Exception as e:
+                return {"success": False, "error": f"Invalid backup file path for snapshot #{b1['id']}: {e}"}
 
         cfg2 = b2.get("config_text") or ""
-        if not cfg2 and b2.get("file_path") and os.path.exists(b2["file_path"]):
-            with open(b2["file_path"], "r", encoding="utf-8") as f:
-                cfg2 = f.read()
+        if not cfg2 and b2.get("file_path"):
+            try:
+                v_path2 = validate_safe_backup_path(b2["file_path"])
+                if os.path.exists(v_path2):
+                    with open(v_path2, "r", encoding="utf-8") as f:
+                        cfg2 = f.read()
+            except Exception as e:
+                return {"success": False, "error": f"Invalid backup file path for snapshot #{b2['id']}: {e}"}
 
         diff_res = analyze_config_differences(
             cfg1, cfg2,
@@ -297,18 +403,32 @@ class ConfigDriftEngine:
 
         baseline = backups[0]
         base_cfg = baseline.get("config_text") or ""
-        if not base_cfg and baseline.get("file_path") and os.path.exists(baseline["file_path"]):
-            with open(baseline["file_path"], "r", encoding="utf-8") as f:
-                base_cfg = f.read()
+        if not base_cfg and baseline.get("file_path"):
+            try:
+                v_path = validate_safe_backup_path(baseline["file_path"])
+                if os.path.exists(v_path):
+                    with open(v_path, "r", encoding="utf-8") as f:
+                        base_cfg = f.read()
+            except Exception:
+                pass
 
         # Fetch current live running config
         res = cli_manager.execute_command(device_id, "show running-config")
         if not res.get("success"):
-            return {"success": False, "error": f"Failed to fetch live config: {res.get('error')}"}
+            err_msg = res.get("error", "Unknown error")
+            return {
+                "success": False,
+                "is_unavailable": True,
+                "device_id": device_id,
+                "device_name": device["name"],
+                "error": f"Device '{device['name']}' is currently unavailable or unreachable: {err_msg}",
+                "message": "Device is offline/stopped. Configuration drift check cannot be performed on an unreachable device."
+            }
 
         live_cleaned = clean_cisco_config(res.get("output", ""))
+        live_sanitized = sanitize_sensitive_config(live_cleaned)
         drift_res = analyze_config_differences(
-            base_cfg, live_cleaned,
+            base_cfg, live_sanitized,
             label_a=f"Baseline #{baseline['id']} ({baseline['timestamp']})",
             label_b="Live Running Configuration"
         )
@@ -328,7 +448,10 @@ class ConfigDriftEngine:
     def restore_configuration(self, device_id: int, backup_id: int, confirmed: bool = False) -> Dict[str, Any]:
         """
         Restores a previously saved configuration snapshot onto a Cisco device.
-        STRICT SAFETY: Requires confirmed=True to execute configuration commands!
+        STRICT SAFETY:
+        - Requires confirmed=True to execute configuration commands!
+        - Validates that backup belongs to the target device.
+        - Validates device identity and Cisco IOS capability.
         """
         if not confirmed:
             return {
@@ -340,13 +463,41 @@ class ConfigDriftEngine:
         device = database.get_device_by_id(device_id)
         backup = database.get_config_backup_by_id(backup_id)
 
-        if not device or not backup:
-            return {"success": False, "error": "Device or backup snapshot not found"}
+        if not device:
+            return {"success": False, "error": f"Device #{device_id} not found."}
+        if not backup:
+            return {"success": False, "error": f"Configuration backup snapshot #{backup_id} not found."}
+
+        # Device ownership validation
+        if backup.get("device_id") != device_id:
+            return {
+                "success": False,
+                "error": f"Security violation: Backup #{backup_id} belongs to device #{backup.get('device_id')} ('{backup.get('device_name')}'), not device #{device_id} ('{device['name']}'). Rollback aborted."
+            }
+
+        # Device identity & capability validation
+        if device.get("identity_status") == "deleted_in_gns3":
+            return {
+                "success": False,
+                "error": f"Device '{device['name']}' has been removed from GNS3. Configuration restore cannot be performed."
+            }
+
+        cap_check = validate_device_capability(device, "cisco_ios")
+        if not cap_check["allowed"]:
+            return {
+                "success": False,
+                "error": f"Configuration restore not supported on '{device['name']}': {cap_check['reason']}"
+            }
 
         config_text = backup.get("config_text") or ""
-        if not config_text and backup.get("file_path") and os.path.exists(backup["file_path"]):
-            with open(backup["file_path"], "r", encoding="utf-8") as f:
-                config_text = f.read()
+        if not config_text and backup.get("file_path"):
+            try:
+                v_path = validate_safe_backup_path(backup["file_path"])
+                if os.path.exists(v_path):
+                    with open(v_path, "r", encoding="utf-8") as f:
+                        config_text = f.read()
+            except Exception as e:
+                return {"success": False, "error": f"Invalid backup file path: {e}"}
 
         if not config_text:
             return {"success": False, "error": "Configuration snapshot content is empty."}
@@ -384,6 +535,64 @@ class ConfigDriftEngine:
             "backup_id": backup_id,
             "message": f"Successfully restored configuration from Snapshot #{backup_id} on {device['name']}" if success else f"Restore encountered error: {exec_res.get('error')}",
             "execution_output": exec_res.get("output", "")
+        }
+
+    def migrate_existing_backups_sanitization(self) -> Dict[str, Any]:
+        """
+        Scans all historical configuration backups in database and on disk.
+        Sanitizes any unmasked secrets or community strings, updates SQLite records
+        and file contents on disk, recalculating checksums.
+        Preserves all historical records without data loss.
+        """
+        backups = database.get_config_backups(limit=1000)
+        migrated_count = 0
+        total_count = len(backups)
+
+        for b in backups:
+            cfg_text = b.get("config_text") or ""
+            fpath = b.get("file_path") or ""
+
+            if not cfg_text and fpath and os.path.exists(fpath):
+                try:
+                    v_path = validate_safe_backup_path(fpath)
+                    with open(v_path, "r", encoding="utf-8") as f:
+                        cfg_text = f.read()
+                except Exception:
+                    pass
+
+            if not cfg_text:
+                continue
+
+            sanitized = sanitize_sensitive_config(cfg_text)
+            if sanitized != cfg_text or not b.get("config_text"):
+                new_checksum = hashlib.sha256(sanitized.encode("utf-8")).hexdigest()
+                new_size = len(sanitized.encode("utf-8"))
+
+                if fpath and os.path.exists(fpath):
+                    try:
+                        v_path = validate_safe_backup_path(fpath)
+                        with open(v_path, "w", encoding="utf-8") as f:
+                            f.write(sanitized)
+                    except Exception as e:
+                        logger.warning(f"Failed to update backup file {fpath}: {e}")
+
+                conn = database.get_db_connection()
+                try:
+                    cursor = conn.cursor()
+                    cursor.execute(
+                        "UPDATE config_backups SET config_text = ?, checksum = ?, config_size = ? WHERE id = ?",
+                        (sanitized, new_checksum, new_size, b["id"])
+                    )
+                    conn.commit()
+                finally:
+                    conn.close()
+                migrated_count += 1
+
+        logger.info(f"Configuration backup sanitization migration completed: {migrated_count}/{total_count} records sanitized.")
+        return {
+            "total_backups": total_count,
+            "migrated_count": migrated_count,
+            "status": "completed"
         }
 
 

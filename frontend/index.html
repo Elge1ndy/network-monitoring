@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Network Fault Detection System</title>
+  <title>Network Monitoring</title>
   <link rel="stylesheet" href="/static/styles.css?v=3.2">
-  <!-- Chart.js for real latency and monitoring visualization -->
-  <script src="https://cdn.jsdelivr.net/npm/chart.js" defer></script>
+  <!-- Chart.js for real latency and monitoring visualization (bundled locally for 100% offline defense) -->
+  <script src="/static/chart.umd.min.js" defer></script>
 </head>
 <body>
 
@@ -24,8 +24,8 @@
         </svg>
       </div>
       <div class="brand-text">
-        <h1>NetFault NOC</h1>
-        <p>Fault Detection</p>
+        <h1>Network Monitoring</h1>
+        <p>NOC Dashboard</p>
       </div>
     </div>
 
@@ -42,53 +42,22 @@
           <span>Devices</span>
         </a>
       </li>
-      <li class="menu-item" data-page="interfacesView">
-        <a href="#interfaces">
-          <span class="menu-icon">🔌</span>
-          <span>Interfaces</span>
-        </a>
-      </li>
       <li class="menu-item" data-page="topologyView">
         <a href="#topology">
           <span class="menu-icon">🌐</span>
           <span>Network Topology</span>
         </a>
       </li>
-      <li class="menu-item" data-page="rcaView">
-        <a href="#rca">
-          <span class="menu-icon">🧠</span>
-          <span>Root Cause (RCA)</span>
-          <span class="badge-counter" id="sidebarRcaBadge" style="display: none; background: #ef4444;">0</span>
-        </a>
-      </li>
-      <li class="menu-item" data-page="routingView">
-        <a href="#routing">
-          <span class="menu-icon">🔀</span>
-          <span>Routing (OSPF)</span>
-        </a>
-      </li>
-      <li class="menu-item" data-page="performanceView">
-        <a href="#performance">
-          <span class="menu-icon">📈</span>
-          <span>Performance</span>
-        </a>
-      </li>
-      <li class="menu-item" data-page="syslogView">
-        <a href="#syslog">
-          <span class="menu-icon">📋</span>
-          <span>Syslog & Traps</span>
+      <li class="menu-item" data-page="interfacesView">
+        <a href="#interfaces">
+          <span class="menu-icon">🔌</span>
+          <span>Interfaces</span>
         </a>
       </li>
       <li class="menu-item" data-page="l2View">
         <a href="#l2">
           <span class="menu-icon">🌿</span>
           <span>VLAN & STP</span>
-        </a>
-      </li>
-      <li class="menu-item" data-page="discoveryView">
-        <a href="#discovery">
-          <span class="menu-icon">📡</span>
-          <span>Network Discovery</span>
         </a>
       </li>
       <li class="menu-item" data-page="backupsView">
@@ -104,12 +73,6 @@
           <span class="badge-counter" id="sidebarRecoveryBadge" style="display: none; background: #3b82f6;">0</span>
         </a>
       </li>
-      <li class="menu-item" data-page="impactView">
-        <a href="#impact">
-          <span class="menu-icon">💥</span>
-          <span>Impact Analysis</span>
-        </a>
-      </li>
       <li class="menu-item" data-page="troubleshootView">
         <a href="#troubleshoot">
           <span class="menu-icon">🛠️</span>
@@ -121,12 +84,6 @@
           <span class="menu-icon">⚠️</span>
           <span>Fault Alerts</span>
           <span class="badge-counter" id="sidebarAlertsBadge" style="display: none;">0</span>
-        </a>
-      </li>
-      <li class="menu-item" data-page="historyView">
-        <a href="#history">
-          <span class="menu-icon">📜</span>
-          <span>Fault History</span>
         </a>
       </li>
       <li class="menu-item" data-page="settingsView">
@@ -152,8 +109,12 @@
     
     <!-- Top Navbar -->
     <header class="top-navbar">
-      <div class="page-title-area">
+      <div class="page-title-area" style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
         <h2 id="currentPageTitle">Dashboard Overview</h2>
+        <span id="dashboardLastUpdatedPill" style="font-size: 11px; color: var(--text-muted, #94a3b8); background: rgba(255,255,255,0.06); padding: 3px 9px; border-radius: 12px; display: inline-flex; align-items: center; gap: 5px; border: 1px solid rgba(255,255,255,0.08);" title="Real-time dashboard refresh status">
+          <span id="lastUpdatedDot" style="display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #10b981;"></span>
+          <span id="lastUpdatedElapsed">Updated just now</span>
+        </span>
       </div>
 
       <div class="header-actions">
@@ -230,17 +191,6 @@
           <button class="btn btn-danger btn-sm" onclick="navigateToPage('alertsView')">View Fault Alerts</button>
         </div>
 
-        <!-- Latency Chart & Topology Preview Grid -->
-        <div class="card-panel" id="latencyChartPanel">
-          <div class="panel-header">
-            <h3>📈 Device Latency & Health (RTT ms)</h3>
-            <span style="font-size: 12px; color: var(--text-muted);">Real ICMP Ping Round-Trip Times</span>
-          </div>
-          <div style="position: relative; height: 180px; width: 100%;">
-            <canvas id="latencyChart"></canvas>
-          </div>
-        </div>
-
         <!-- Device Status Table -->
         <div class="card-panel">
           <div class="panel-header">
@@ -281,7 +231,7 @@
         <div class="card-panel">
           <div class="panel-header">
             <h3>⚡ Latest Detected Fault Incidents</h3>
-            <button class="btn btn-secondary btn-sm" onclick="navigateToPage('historyView')">Full History</button>
+            <button class="btn btn-secondary btn-sm" onclick="navigateToPage('alertsView')">All Alerts</button>
           </div>
           <div class="table-responsive">
             <table class="data-table">
@@ -354,41 +304,763 @@
       </section>
 
       <!-- ==========================================
-           3. NETWORK TOPOLOGY VIEW
+           2.1 DEDICATED FULL DEVICE DETAILS VIEW
+           ========================================== -->
+      <section id="deviceDetailsView" class="page-section">
+        <!-- Breadcrumb Navigation Bar -->
+        <div class="breadcrumb-bar">
+          <button class="btn btn-secondary btn-sm" onclick="navigateToPage('devicesView')">
+            <span>←</span> Back to Devices List
+          </button>
+          <span class="bc-sep">/</span>
+          <a href="#devices" onclick="navigateToPage('devicesView')">💻 Devices</a>
+          <span class="bc-sep">/</span>
+          <span id="ddPageBreadcrumbName" class="bc-current">Device Details</span>
+        </div>
+
+        <!-- Device Hero Header with Real-Time Identity & Lifecycle Controls -->
+        <div class="device-hero-header">
+          <div class="device-hero-identity">
+            <div class="device-hero-icon" id="ddHeroIcon">🖥️</div>
+            <div class="device-hero-title-group">
+              <div class="device-hero-title">
+                <span id="ddHeroName">Device Hostname</span>
+                <span class="badge-status" id="ddHeroPlatformBadge" style="background: rgba(56, 189, 248, 0.15); color: #38bdf8; font-size: 11px; padding: 2px 8px; border-radius: 4px; font-weight: 700;">Cisco IOS</span>
+                <span class="badge-status" id="ddHeroTypeBadge" style="background: rgba(168, 85, 247, 0.15); color: #c084fc; font-size: 11px; padding: 2px 8px; border-radius: 4px; font-weight: 700;">Router</span>
+              </div>
+              <div class="device-hero-badges">
+                <span class="badge-status" id="ddHeroPowerBadge">⚪ STOPPED</span>
+                <span class="badge-status" id="ddHeroStatusBadge">⚪ OFFLINE</span>
+                <span class="switch-ip-badge" id="ddHeroIpBadge">IP: unassigned</span>
+                <span class="switch-ip-badge" id="ddHeroNodeIdBadge" title="GNS3 Node UUID">Node: -</span>
+                <span class="switch-ip-badge" id="ddHeroConsoleBadge" style="color: #fbbf24; border-color: rgba(245, 158, 11, 0.3);">Console: 5000</span>
+                <span class="switch-ip-badge" id="ddHeroLatencyBadge">Latency: -</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Device Lifecycle Action Operations -->
+          <div class="device-hero-actions" style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+            <input type="hidden" id="ddCurrentDeviceId" value="">
+            <input type="hidden" id="ddCurrentGns3NodeId" value="">
+            <button class="btn btn-secondary btn-sm" id="ddBtnStart" onclick="controlCurrentDeviceDetails('start')" title="Power on node in GNS3 simulator">
+              <span style="color: #34d399;">▶</span> Start
+            </button>
+            <button class="btn btn-secondary btn-sm" id="ddBtnStop" onclick="controlCurrentDeviceDetails('stop')" title="Power off node in GNS3 simulator">
+              <span style="color: #f87171;">⏹</span> Stop
+            </button>
+            <button class="btn btn-secondary btn-sm" id="ddBtnRestart" onclick="controlCurrentDeviceDetails('restart')" title="Reboot node in GNS3 simulator">
+              <span style="color: #fbbf24;">🔄</span> Restart
+            </button>
+            <button class="btn btn-secondary btn-sm" id="ddBtnSuspend" onclick="controlCurrentDeviceDetails('suspend')" title="Pause node CPU in GNS3 simulator">
+              <span style="color: #94a3b8;">⏸</span> Suspend
+            </button>
+            <button class="btn btn-secondary btn-sm" id="ddBtnResume" onclick="controlCurrentDeviceDetails('resume')" title="Resume suspended node">
+              <span style="color: #38bdf8;">▶</span> Resume
+            </button>
+            <button class="btn btn-primary btn-sm" onclick="refreshCurrentDeviceDetailsPage()" title="Poll fresh telemetry directly from GNS3 and hardware">
+              <span>🔃</span> Refresh
+            </button>
+          </div>
+        </div>
+
+        <!-- 7 Main Internal Tabs Container -->
+        <div class="card-panel">
+          <div class="device-tabs" id="ddPageTabs">
+            <button type="button" class="device-tab-btn active" data-tab="overview" onclick="switchDevicePageTab('overview', this)">
+              <span>📊</span> Overview
+            </button>
+            <button type="button" class="device-tab-btn" data-tab="interfaces" onclick="switchDevicePageTab('interfaces', this)">
+              <span>🔌</span> Interfaces (<span id="ddTabIntfCount">0</span>)
+            </button>
+            <button type="button" class="device-tab-btn" data-tab="topology" onclick="switchDevicePageTab('topology', this)">
+              <span>🌐</span> Topology Neighbors (<span id="ddTabTopoCount">0</span>)
+            </button>
+            <button type="button" class="device-tab-btn" data-tab="configuration" onclick="switchDevicePageTab('configuration', this)">
+              <span>⚙️</span> Configuration
+            </button>
+            <button type="button" class="device-tab-btn" data-tab="console" onclick="switchDevicePageTab('console', this)">
+              <span>💻</span> CLI Console
+            </button>
+            <button type="button" class="device-tab-btn" data-tab="logs" onclick="switchDevicePageTab('logs', this)">
+              <span>📜</span> Logs & Diagnostics
+            </button>
+          </div>
+
+          <!-- TAB 1: OVERVIEW PANE -->
+          <div class="device-tab-pane active" id="ddTabPaneOverview">
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px;">
+              <!-- Card 1: Hardware & Identity -->
+              <div class="drawer-section-card">
+                <div class="drawer-section-title"><span>🖥️</span> Hardware Identity & Chassis</div>
+                <div class="drawer-specs-grid">
+                  <div class="drawer-spec-item">
+                    <span class="drawer-spec-label">Vendor</span>
+                    <span class="drawer-spec-val" id="ddMetaVendor">Cisco Systems</span>
+                  </div>
+                  <div class="drawer-spec-item">
+                    <span class="drawer-spec-label">Platform & Model</span>
+                    <span class="drawer-spec-val" id="ddMetaModel">c3725 Enterprise</span>
+                  </div>
+                  <div class="drawer-spec-item">
+                    <span class="drawer-spec-label">Device Type</span>
+                    <span class="drawer-spec-val" id="ddMetaType">Switch</span>
+                  </div>
+                  <div class="drawer-spec-item">
+                    <span class="drawer-spec-label">Hostname</span>
+                    <span class="drawer-spec-val" id="ddMetaHostname">SW1</span>
+                  </div>
+                  <div class="drawer-spec-item" style="grid-column: 1 / -1;">
+                    <span class="drawer-spec-label">Description / Role</span>
+                    <span class="drawer-spec-val" id="ddMetaDescription" style="font-size: 12px; font-weight: normal;">-</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Card 2: GNS3 Environment -->
+              <div class="drawer-section-card">
+                <div class="drawer-section-title"><span>🌐</span> GNS3 Simulation Node Profile</div>
+                <div class="drawer-specs-grid">
+                  <div class="drawer-spec-item" style="grid-column: 1 / -1;">
+                    <span class="drawer-spec-label">GNS3 Node UUID</span>
+                    <span class="drawer-spec-val" id="ddMetaGns3Id" style="font-size: 11px;">-</span>
+                  </div>
+                  <div class="drawer-spec-item">
+                    <span class="drawer-spec-label">Project Name</span>
+                    <span class="drawer-spec-val" id="ddMetaProjectName">Network Monitoring</span>
+                  </div>
+                  <div class="drawer-spec-item">
+                    <span class="drawer-spec-label">Coordinates</span>
+                    <span class="drawer-spec-val" id="ddMetaCoords">X: 0 | Y: 0</span>
+                  </div>
+                  <div class="drawer-spec-item" style="grid-column: 1 / -1;">
+                    <span class="drawer-spec-label">Project ID</span>
+                    <span class="drawer-spec-val" id="ddMetaProjectId" style="font-size: 11px;">-</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Card 3: Network & Console -->
+              <div class="drawer-section-card">
+                <div class="drawer-section-title"><span>🔌</span> Management & Console Access</div>
+                <div class="drawer-specs-grid">
+                  <div class="drawer-spec-item">
+                    <span class="drawer-spec-label">Management IP</span>
+                    <span class="drawer-spec-val" id="ddMetaIp" style="color: #38bdf8;">unassigned</span>
+                  </div>
+                  <div class="drawer-spec-item">
+                    <span class="drawer-spec-label">Primary MAC</span>
+                    <span class="drawer-spec-val" id="ddMetaMac">-</span>
+                  </div>
+                  <div class="drawer-spec-item">
+                    <span class="drawer-spec-label">Console Protocol</span>
+                    <span class="drawer-spec-val" id="ddMetaConsoleProtocol">Telnet (RFC 854)</span>
+                  </div>
+                  <div class="drawer-spec-item">
+                    <span class="drawer-spec-label">Console Socket</span>
+                    <span class="drawer-spec-val" id="ddMetaConsoleSocket" style="color: #fbbf24;">127.0.0.1:5000</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Card 4: Operating System & Telemetry -->
+              <div class="drawer-section-card">
+                <div class="drawer-section-title"><span>⏱️</span> OS Firmware & Health Polling</div>
+                <div class="drawer-specs-grid">
+                  <div class="drawer-spec-item" style="grid-column: 1 / -1;">
+                    <span class="drawer-spec-label">Software / IOS Version</span>
+                    <span class="drawer-spec-val" id="ddMetaIosVersion" style="font-size: 11.5px; color: #34d399;">Cisco IOS 12.4</span>
+                  </div>
+                  <div class="drawer-spec-item">
+                    <span class="drawer-spec-label">System Uptime</span>
+                    <span class="drawer-spec-val" id="ddMetaUptime">Running</span>
+                  </div>
+                  <div class="drawer-spec-item">
+                    <span class="drawer-spec-label">Last Polled</span>
+                    <span class="drawer-spec-val" id="ddMetaLastCheck">-</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Device Capabilities Badges & Active Faults -->
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin-top: 16px;">
+              <div class="drawer-section-card">
+                <div class="drawer-section-title"><span>⚡</span> Verified Capabilities</div>
+                <div id="ddMetaCapsBadges" style="display: flex; gap: 8px; flex-wrap: wrap;">
+                  <!-- Dynamically populated badges -->
+                </div>
+              </div>
+              <div class="drawer-section-card">
+                <div class="drawer-section-title"><span>⚠️</span> Active Incidents & Alarms</div>
+                <div id="ddMetaActiveAlarms">
+                  <span style="color: #34d399; font-size: 12px; font-weight: 600;">✓ No active fault incidents detected on this device.</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 2: INTERFACES PANE -->
+          <div class="device-tab-pane" id="ddTabPaneInterfaces">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 10px;">
+              <div class="switch-metrics-pills">
+                <span class="switch-metric-pill pill-total">Total: <strong id="ddIntfStatTotal">0</strong></span>
+                <span class="switch-metric-pill pill-up">🟢 <strong id="ddIntfStatUp">0</strong> UP</span>
+                <span class="switch-metric-pill pill-down">🔴 <strong id="ddIntfStatDown">0</strong> DOWN</span>
+                <span class="switch-metric-pill pill-admin">⚪ <strong id="ddIntfStatAdmin">0</strong> ADMIN DOWN</span>
+                <span class="switch-metric-pill pill-err">⚠️ <strong id="ddIntfStatErr">0</strong> ERR</span>
+              </div>
+              <button class="btn btn-secondary btn-sm" onclick="reloadDeviceInterfacesForPage()">
+                <span>🔄</span> Poll Hardware CLI
+              </button>
+            </div>
+
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Interface</th>
+                    <th>Admin State</th>
+                    <th>Oper State</th>
+                    <th>IP Address</th>
+                    <th>MAC Address</th>
+                    <th>Speed / Duplex</th>
+                    <th>VLAN</th>
+                    <th>Connected Peer</th>
+                    <th>Traffic In / Out</th>
+                    <th>Errors</th>
+                    <th style="text-align: center;">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="ddInterfacesTableBody">
+                  <!-- Dynamically populated -->
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- TAB 3: TOPOLOGY PANE -->
+          <div class="device-tab-pane" id="ddTabPaneTopology">
+            <div class="drawer-section-title" style="margin-bottom: 12px;">
+              <span>🌐</span> Directly Connected Neighbors & Link Partners
+            </div>
+            <p style="font-size: 12px; color: var(--text-muted); margin-bottom: 14px;">
+              Topology connections discovered from GNS3 link mapping and CDP neighbor telemetry. Click on any remote device to inspect its management page.
+            </p>
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Local Interface</th>
+                    <th>Remote Device</th>
+                    <th>Type</th>
+                    <th>Remote Interface</th>
+                    <th>Remote IP</th>
+                    <th>Link Type</th>
+                    <th>Health Status</th>
+                    <th>Details</th>
+                    <th style="text-align: center;">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="ddTopologyTableBody">
+                  <!-- Dynamically populated -->
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- TAB 4: CONFIGURATION PANE -->
+          <div class="device-tab-pane" id="ddTabPaneConfiguration">
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px;">
+              <div class="config-sub-nav" id="ddConfigNav">
+                <button type="button" class="config-sub-btn active" data-cfg="running" onclick="switchDeviceConfigSection('running', this)">Running Config</button>
+                <button type="button" class="config-sub-btn" data-cfg="startup" onclick="switchDeviceConfigSection('startup', this)">Startup Config</button>
+                <button type="button" class="config-sub-btn" data-cfg="vlan" id="ddBtnCfgVlan" onclick="switchDeviceConfigSection('vlan', this)">VLAN Database</button>
+                <button type="button" class="config-sub-btn" data-cfg="routing" id="ddBtnCfgRouting" onclick="switchDeviceConfigSection('routing', this)">Routing Table</button>
+                <button type="button" class="config-sub-btn" data-cfg="ospf" id="ddBtnCfgOspf" onclick="switchDeviceConfigSection('ospf', this)">OSPF Provisioning</button>
+                <button type="button" class="config-sub-btn" data-cfg="dhcp" id="ddBtnCfgDhcp" onclick="switchDeviceConfigSection('dhcp', this)">DHCP Server</button>
+                <button type="button" class="config-sub-btn" data-cfg="arp" onclick="switchDeviceConfigSection('arp', this)">ARP Table</button>
+                <button type="button" class="config-sub-btn" data-cfg="ospf-neighbors" id="ddBtnCfgOspfNeighbors" onclick="switchDeviceConfigSection('ospf-neighbors', this)">OSPF Neighbors</button>
+                <button type="button" class="config-sub-btn" data-cfg="mac" id="ddBtnCfgMac" onclick="switchDeviceConfigSection('mac', this)">MAC Table</button>
+                <button type="button" class="config-sub-btn" data-cfg="stp" id="ddBtnCfgStp" onclick="switchDeviceConfigSection('stp', this)">Spanning Tree</button>
+                <button type="button" class="config-sub-btn" data-cfg="etherchannel" id="ddBtnCfgEtherchannel" onclick="switchDeviceConfigSection('etherchannel', this)">EtherChannel</button>
+              </div>
+
+              <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                <button class="btn btn-secondary btn-sm" id="ddBtnFetchLiveConfig" onclick="fetchDeviceLiveConfig(null, true)">
+                  <span>📥</span> Fetch Live From Device
+                </button>
+                <button class="btn btn-primary btn-sm" id="ddBtnTakeInstantBackup" onclick="takeDeviceInstantBackup()">
+                  <span>💾</span> Take Instant Backup
+                </button>
+                <button class="btn btn-secondary btn-sm" onclick="copyDeviceConfigToClipboard()">
+                  <span>📋</span> Copy
+                </button>
+              </div>
+            </div>
+
+            <!-- INTERACTIVE VLAN MANAGEMENT STUDIO -->
+            <div id="ddVlanStudioContainer" style="display: none; margin-bottom: 20px;">
+              <div class="card-panel" style="background: rgba(15, 23, 42, 0.7); border: 1px solid var(--border-color); padding: 16px; margin-bottom: 16px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px;">
+                  <div>
+                    <h4 style="margin: 0; font-size: 15px; color: #f8fafc; display: flex; align-items: center; gap: 8px;">
+                      <span>🏷️</span> Cisco IOS VLAN Management Studio
+                    </h4>
+                    <p style="font-size: 11px; color: var(--text-muted); margin: 4px 0 0 0;">
+                      Create, rename, delete, and map VLANs directly on switch hardware with live CLI verification.
+                    </p>
+                  </div>
+                  <div>
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="loadDeviceVlansForStudio()">
+                      <span>🔄</span> Refresh VLANs
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Create VLAN Bar -->
+                <div style="background: rgba(30, 41, 59, 0.5); padding: 12px; border-radius: var(--radius-sm); border: 1px solid rgba(255, 255, 255, 0.05); margin-bottom: 12px;">
+                  <form id="formCreateVlan" onsubmit="handleCreateVlanSubmit(event)" style="display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end;">
+                    <div style="width: 130px;">
+                      <label style="font-size: 11px; color: #cbd5e1; display: block; margin-bottom: 4px;">VLAN ID (2-4094):</label>
+                      <input type="number" id="vlanCreateId" class="form-control" placeholder="e.g. 10" min="2" max="4094" required style="padding: 5px 8px; font-size: 12px;">
+                    </div>
+                    <div style="flex: 1; min-width: 160px;">
+                      <label style="font-size: 11px; color: #cbd5e1; display: block; margin-bottom: 4px;">VLAN Name (Optional):</label>
+                      <input type="text" id="vlanCreateName" class="form-control" placeholder="e.g. Engineering" maxlength="32" style="padding: 5px 8px; font-size: 12px;">
+                    </div>
+                    <div>
+                      <button type="submit" class="btn btn-primary btn-sm" style="padding: 6px 14px; font-size: 12px;">
+                        <span>➕</span> Create VLAN
+                      </button>
+                    </div>
+                  </form>
+                </div>
+
+                <!-- Assign VLAN to Port Bar -->
+                <div style="background: rgba(30, 41, 59, 0.5); padding: 12px; border-radius: var(--radius-sm); border: 1px solid rgba(255, 255, 255, 0.05); margin-bottom: 14px;">
+                  <form id="formAssignVlan" onsubmit="handleAssignVlanSubmit(event)" style="display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end;">
+                    <div style="flex: 1; min-width: 140px;">
+                      <label style="font-size: 11px; color: #cbd5e1; display: block; margin-bottom: 4px;">Switchport Interface:</label>
+                      <select id="vlanAssignInterfaceSelect" class="form-control" required style="padding: 5px 8px; font-size: 12px;">
+                        <option value="">Select Switchport...</option>
+                      </select>
+                    </div>
+                    <div style="flex: 1; min-width: 140px;">
+                      <label style="font-size: 11px; color: #cbd5e1; display: block; margin-bottom: 4px;">Assign to VLAN:</label>
+                      <select id="vlanAssignTargetSelect" class="form-control" required style="padding: 5px 8px; font-size: 12px;">
+                        <option value="">Select VLAN...</option>
+                      </select>
+                    </div>
+                    <div>
+                      <button type="submit" class="btn btn-secondary btn-sm" style="padding: 6px 14px; font-size: 12px;">
+                        <span>⚡</span> Assign to Port
+                      </button>
+                    </div>
+                  </form>
+                </div>
+
+                <!-- VLANs List Table -->
+                <div class="table-responsive">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>VLAN ID</th>
+                        <th>Name</th>
+                        <th>Status</th>
+                        <th>Assigned Switchports</th>
+                        <th style="text-align: right;">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody id="vlanStudioTableBody">
+                      <tr><td colspan="5" style="text-align: center; color: var(--text-muted); padding: 14px;">Loading VLAN database...</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <!-- ROUTER OSPF PROVISIONING STUDIO -->
+            <div id="ddOspfStudioContainer" style="display: none; margin-bottom: 20px;">
+              <div class="card-panel" style="background: rgba(15, 23, 42, 0.7); border: 1px solid var(--border-color); padding: 16px; margin-bottom: 16px;">
+                <div style="margin-bottom: 12px;">
+                  <h4 style="margin: 0; font-size: 15px; color: #f8fafc; display: flex; align-items: center; gap: 8px;">
+                    <span>🧭</span> Cisco IOS OSPF Routing Provisioning
+                  </h4>
+                  <p style="font-size: 11px; color: var(--text-muted); margin: 4px 0 0 0;">
+                    Configure OSPF routing process, router ID, and network area statements directly on the router.
+                  </p>
+                </div>
+
+                <form id="formOspfConfig" onsubmit="handleOspfConfigSubmit(event)">
+                  <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px;">
+                    <div style="width: 140px;">
+                      <label style="font-size: 11px; color: #cbd5e1; display: block; margin-bottom: 4px;">Process ID:</label>
+                      <input type="number" id="ospfProcessId" class="form-control" value="1" min="1" max="65535" required style="padding: 5px 8px; font-size: 12px;">
+                    </div>
+                    <div style="flex: 1; min-width: 160px;">
+                      <label style="font-size: 11px; color: #cbd5e1; display: block; margin-bottom: 4px;">Router ID (Optional):</label>
+                      <input type="text" id="ospfRouterId" class="form-control" placeholder="e.g. 1.1.1.1" style="padding: 5px 8px; font-size: 12px;">
+                    </div>
+                  </div>
+
+                  <div style="background: rgba(30, 41, 59, 0.5); padding: 10px; border-radius: var(--radius-sm); margin-bottom: 12px;">
+                    <label style="font-size: 11px; font-weight: 600; color: #93c5fd; display: block; margin-bottom: 6px;">Advertise Network Statement:</label>
+                    <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                      <div style="flex: 2; min-width: 140px;">
+                        <input type="text" id="ospfNetworkIp" class="form-control" placeholder="Network IP e.g. 192.168.10.0" required style="padding: 5px 8px; font-size: 12px;">
+                      </div>
+                      <div style="flex: 2; min-width: 140px;">
+                        <input type="text" id="ospfWildcard" class="form-control" value="0.0.0.255" placeholder="Wildcard Mask e.g. 0.0.0.255" required style="padding: 5px 8px; font-size: 12px;">
+                      </div>
+                      <div style="width: 100px;">
+                        <input type="number" id="ospfAreaId" class="form-control" value="0" min="0" placeholder="Area e.g. 0" required style="padding: 5px 8px; font-size: 12px;">
+                      </div>
+                    </div>
+                  </div>
+
+                  <div style="display: flex; justify-content: flex-end;">
+                    <button type="submit" class="btn btn-primary btn-sm" style="padding: 6px 16px; font-size: 12px;">
+                      <span>🚀</span> Apply OSPF Configuration
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+
+            <!-- ROUTER DHCP SERVER PROVISIONING STUDIO -->
+            <div id="ddDhcpStudioContainer" style="display: none; margin-bottom: 20px;">
+              <div class="card-panel" style="background: rgba(15, 23, 42, 0.7); border: 1px solid var(--border-color); padding: 16px; margin-bottom: 16px;">
+                <div style="margin-bottom: 12px;">
+                  <h4 style="margin: 0; font-size: 15px; color: #f8fafc; display: flex; align-items: center; gap: 8px;">
+                    <span>📡</span> Cisco IOS DHCP Server Provisioning
+                  </h4>
+                  <p style="font-size: 11px; color: var(--text-muted); margin: 4px 0 0 0;">
+                    Configure dedicated Cisco DHCP address pool, default gateway, DNS, and excluded ranges.
+                  </p>
+                </div>
+
+                <form id="formDhcpConfig" onsubmit="handleDhcpConfigSubmit(event)">
+                  <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 10px;">
+                    <div style="flex: 1; min-width: 140px;">
+                      <label style="font-size: 11px; color: #cbd5e1; display: block; margin-bottom: 4px;">Pool Name:</label>
+                      <input type="text" id="dhcpPoolName" class="form-control" placeholder="e.g. LAN_CLIENTS" required style="padding: 5px 8px; font-size: 12px;">
+                    </div>
+                    <div style="flex: 1; min-width: 140px;">
+                      <label style="font-size: 11px; color: #cbd5e1; display: block; margin-bottom: 4px;">Network IP:</label>
+                      <input type="text" id="dhcpNetworkIp" class="form-control" placeholder="e.g. 192.168.10.0" required style="padding: 5px 8px; font-size: 12px;">
+                    </div>
+                    <div style="flex: 1; min-width: 140px;">
+                      <label style="font-size: 11px; color: #cbd5e1; display: block; margin-bottom: 4px;">Subnet Mask:</label>
+                      <input type="text" id="dhcpSubnetMask" class="form-control" value="255.255.255.0" required style="padding: 5px 8px; font-size: 12px;">
+                    </div>
+                  </div>
+
+                  <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 10px;">
+                    <div style="flex: 1; min-width: 140px;">
+                      <label style="font-size: 11px; color: #cbd5e1; display: block; margin-bottom: 4px;">Default Router (Gateway):</label>
+                      <input type="text" id="dhcpDefaultRouter" class="form-control" placeholder="e.g. 192.168.10.1" style="padding: 5px 8px; font-size: 12px;">
+                    </div>
+                    <div style="flex: 1; min-width: 140px;">
+                      <label style="font-size: 11px; color: #cbd5e1; display: block; margin-bottom: 4px;">DNS Server:</label>
+                      <input type="text" id="dhcpDnsServer" class="form-control" value="8.8.8.8" placeholder="e.g. 8.8.8.8" style="padding: 5px 8px; font-size: 12px;">
+                    </div>
+                  </div>
+
+                  <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px;">
+                    <div style="flex: 1; min-width: 140px;">
+                      <label style="font-size: 11px; color: #cbd5e1; display: block; margin-bottom: 4px;">Exclude IP Start (Optional):</label>
+                      <input type="text" id="dhcpExcludeLow" class="form-control" placeholder="e.g. 192.168.10.1" style="padding: 5px 8px; font-size: 12px;">
+                    </div>
+                    <div style="flex: 1; min-width: 140px;">
+                      <label style="font-size: 11px; color: #cbd5e1; display: block; margin-bottom: 4px;">Exclude IP End (Optional):</label>
+                      <input type="text" id="dhcpExcludeHigh" class="form-control" placeholder="e.g. 192.168.10.10" style="padding: 5px 8px; font-size: 12px;">
+                    </div>
+                  </div>
+
+                  <div style="display: flex; justify-content: flex-end;">
+                    <button type="submit" class="btn btn-primary btn-sm" style="padding: 6px 16px; font-size: 12px;">
+                      <span>🚀</span> Provision DHCP Pool
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+
+            <!-- CISCO STP ROOT BRIDGE CONFIGURATION STUDIO -->
+            <div id="ddStpStudioContainer" style="display: none; margin-bottom: 20px;">
+              <div class="card-panel" style="background: rgba(15, 23, 42, 0.7); border: 1px solid var(--border-color); padding: 16px; margin-bottom: 16px;">
+                <div style="margin-bottom: 12px;">
+                  <h4 style="margin: 0; font-size: 15px; color: #f8fafc; display: flex; align-items: center; gap: 8px;">
+                    <span>🌳</span> Cisco Spanning Tree Protocol (STP) Bridge Priority
+                  </h4>
+                  <p style="font-size: 11px; color: var(--text-muted); margin: 4px 0 0 0;">
+                    Configure Root Bridge Priority per VLAN. Lower priorities (e.g. 4096) designate this switch as Root Bridge.
+                  </p>
+                </div>
+                <form id="formStpConfig" onsubmit="handleStpConfigSubmit(event)">
+                  <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end;">
+                    <div style="width: 140px;">
+                      <label style="font-size: 11px; color: #cbd5e1; display: block; margin-bottom: 4px;">VLAN ID:</label>
+                      <input type="number" id="stpVlanId" class="form-control" value="1" min="1" max="4094" required style="padding: 5px 8px; font-size: 12px;">
+                    </div>
+                    <div style="flex: 1; min-width: 200px;">
+                      <label style="font-size: 11px; color: #cbd5e1; display: block; margin-bottom: 4px;">Bridge Priority:</label>
+                      <select id="stpPrioritySelect" class="form-control" style="padding: 5px 8px; font-size: 12px;">
+                        <option value="4096">4096 (Primary Root)</option>
+                        <option value="8192">8192 (Secondary Root)</option>
+                        <option value="16384">16384</option>
+                        <option value="24576">24576</option>
+                        <option value="28672">28672</option>
+                        <option value="32768" selected>32768 (Default Priority)</option>
+                        <option value="61440">61440 (Lowest Priority)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <button type="submit" class="btn btn-primary btn-sm" style="padding: 6px 16px; font-size: 12px;">
+                        <span>👑</span> Apply Bridge Priority
+                      </button>
+                    </div>
+                  </div>
+                </form>
+              </div>
+            </div>
+
+            <div class="config-viewer-container">
+              <div class="config-viewer-toolbar">
+                <span style="font-size: 12px; font-weight: 700; color: #38bdf8;" id="ddConfigViewerTitle">Running Configuration</span>
+                <span style="font-size: 11px; color: var(--text-muted);" id="ddConfigViewerTimestamp">-</span>
+              </div>
+              <pre class="config-code-block" id="ddConfigViewerCode">Loading device configuration...</pre>
+            </div>
+
+            <!-- Historical Backups Summary -->
+            <div style="margin-top: 20px;">
+              <div class="drawer-section-title"><span>💾</span> Saved Configuration Snapshots History</div>
+              <div class="table-responsive">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Snapshot ID</th>
+                      <th>Timestamp</th>
+                      <th>Filename</th>
+                      <th>Size</th>
+                      <th>Trigger / User</th>
+                      <th style="text-align: center;">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody id="ddBackupsTableBody">
+                    <!-- Dynamically populated -->
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 5: PERFORMANCE PANE -->
+          <div class="device-tab-pane" id="ddTabPanePerformance">
+            <div id="ddPerfNotSupportedBanner" style="display: none; padding: 14px 18px; background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 8px; color: #38bdf8; font-size: 12.5px; margin-bottom: 16px;">
+              ℹ️ VPCS Virtual Endpoints are lightweight simulator hosts and do not run full Cisco IOS hardware SNMP/CPU counters. Bandwidth and Ping latency are actively monitored.
+            </div>
+
+            <!-- Performance Metric Stat Cards -->
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; margin-bottom: 18px;">
+              <div class="intf-stat-card" style="border-top: 3px solid #38bdf8;">
+                <span class="intf-stat-card-title"><span>🧠</span> CPU Utilization</span>
+                <span class="intf-stat-card-val" id="ddPerfCpuVal" style="color: #38bdf8;">N/A</span>
+                <div class="progress-bar-bg" style="height: 6px; margin-top: 6px;">
+                  <div class="progress-bar-fill" id="ddPerfCpuBar" style="width: 0%; background: #38bdf8;"></div>
+                </div>
+              </div>
+              <div class="intf-stat-card" style="border-top: 3px solid #a855f7;">
+                <span class="intf-stat-card-title"><span>💾</span> Memory Utilization</span>
+                <span class="intf-stat-card-val" id="ddPerfMemVal" style="color: #a855f7;">N/A</span>
+                <div class="progress-bar-bg" style="height: 6px; margin-top: 6px;">
+                  <div class="progress-bar-fill" id="ddPerfMemBar" style="width: 0%; background: #a855f7;"></div>
+                </div>
+              </div>
+              <div class="intf-stat-card" style="border-top: 3px solid #34d399;">
+                <span class="intf-stat-card-title"><span>📊</span> Bandwidth In/Out</span>
+                <span class="intf-stat-card-val" id="ddPerfBwVal" style="color: #34d399; font-size: 18px;">0.0 kbps</span>
+                <span class="intf-stat-card-sub">Aggregated Port Throughput</span>
+              </div>
+              <div class="intf-stat-card" style="border-top: 3px solid #f59e0b;">
+                <span class="intf-stat-card-title"><span>⚠️</span> Packet Errors</span>
+                <span class="intf-stat-card-val" id="ddPerfErrorsVal" style="color: #f59e0b;">0</span>
+                <span class="intf-stat-card-sub">CRC / Frame Drop Counters</span>
+              </div>
+              <div class="intf-stat-card" style="border-top: 3px solid #10b981;">
+                <span class="intf-stat-card-title"><span>⏱️</span> Device Uptime</span>
+                <span class="intf-stat-card-val" id="ddPerfUptimeVal" style="color: #10b981; font-size: 16px;">Running</span>
+                <span class="intf-stat-card-sub">GNS3 Node Execution</span>
+              </div>
+            </div>
+
+            <!-- Historical Performance Telemetry Chart -->
+            <div class="drawer-section-card">
+              <div class="drawer-section-title"><span>📈</span> Historical Telemetry Trends (Bandwidth & Resource Utilization)</div>
+              <div style="width: 100%; height: 260px;">
+                <canvas id="ddPerformanceChart"></canvas>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 6: CONSOLE PANE -->
+          <div class="device-tab-pane" id="ddTabPaneConsole">
+            <div class="terminal-embedded">
+              <div class="terminal-top-bar">
+                <div style="display: flex; gap: 8px; align-items: center;">
+                  <span class="terminal-dot red"></span>
+                  <span class="terminal-dot yellow"></span>
+                  <span class="terminal-dot green"></span>
+                  <strong style="color: #fff; margin-left: 6px;" id="ddTermHeaderTitle">Console Terminal</strong>
+                  <span style="font-size: 11px; color: #94a3b8;" id="ddTermHeaderProtocol">-</span>
+                </div>
+                <div style="display: flex; gap: 6px;">
+                  <button class="btn btn-secondary btn-sm" onclick="copyDevicePageTerminalOutput()">📋 Copy</button>
+                  <button class="btn btn-secondary btn-sm" onclick="clearDevicePageTerminal()">🧹 Clear</button>
+                  <button class="btn btn-secondary btn-sm" onclick="reconnectDevicePageTerminal()">🔌 Reconnect</button>
+                </div>
+              </div>
+
+              <div class="terminal-screen-box" id="ddTermOutput" style="height: 380px; overflow-y: auto; padding: 14px; line-height: 1.45; font-size: 12.5px;">Connected to console. Ready for commands...</div>
+
+              <!-- Quick Command Pills -->
+              <div style="padding: 8px 14px; background: #0c1220; border-top: 1px solid #1e293b; display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
+                <span style="font-size: 11px; color: #64748b; font-weight: 600;">QUICK:</span>
+                <div id="ddTermQuickCommands" style="display: inline-flex; gap: 6px; flex-wrap: wrap;">
+                  <!-- Dynamically populated -->
+                </div>
+              </div>
+
+              <!-- Terminal Input Bar -->
+              <div style="display: flex; background: #070b14; border-top: 1px solid #1e293b; padding: 8px 14px; align-items: center; gap: 10px;">
+                <span style="font-family: monospace; font-weight: bold; color: #38bdf8;" id="ddTermPromptPrefix">Device#</span>
+                <input type="text" class="form-control" id="ddTermInput" placeholder="Type verified command..." style="background: transparent; border: none; color: #fff; font-family: monospace; font-size: 13px; box-shadow: none;" onkeydown="handleDevicePageTerminalKeydown(event)">
+                <button class="btn btn-primary btn-sm" onclick="submitDevicePageTerminalFromInput()">Send ↵</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 7: LOGS & DIAGNOSTICS PANE -->
+          <div class="device-tab-pane" id="ddTabPaneLogs">
+            <!-- Real ICMP Diagnostic Probe Card -->
+            <div class="drawer-section-card" style="margin-bottom: 18px;">
+              <div class="drawer-section-title"><span>🔍</span> Direct Hardware ICMP Reachability Probe</div>
+              <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+                <input type="text" class="form-control" id="ddPingTargetInput" placeholder="Enter target IP (e.g. 192.168.10.1)" style="width: 250px;">
+                <select class="form-control" id="ddPingCountSelect" style="width: 120px;">
+                  <option value="4">4 Packets</option>
+                  <option value="5" selected>5 Packets</option>
+                  <option value="10">10 Packets</option>
+                </select>
+                <button class="btn btn-primary btn-sm" id="ddBtnExecutePing" onclick="executePingFromDevicePage()">
+                  <span>🚀</span> Run Ping Probe
+                </button>
+              </div>
+              <pre id="ddPingResultOutput" style="display: none; margin-top: 12px; padding: 12px; background: #070b14; border: 1px solid #1e293b; border-radius: 6px; font-family: monospace; font-size: 11.5px; color: #34d399; max-height: 200px; overflow-y: auto;"></pre>
+            </div>
+
+            <!-- Port State Transitions Timeline -->
+            <div class="drawer-section-card" style="margin-bottom: 18px;">
+              <div class="drawer-section-title"><span>📜</span> Physical Interface Transition Timeline</div>
+              <div class="intf-timeline" id="ddTimeline">
+                <!-- Dynamically populated -->
+              </div>
+            </div>
+
+            <!-- Configuration Changes Audit Logs -->
+            <div class="drawer-section-card">
+              <div class="drawer-section-title"><span>🛡️</span> Configuration Changes & Event Audit Trail</div>
+              <div class="table-responsive">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Timestamp</th>
+                      <th>Event Type</th>
+                      <th>Interface / Context</th>
+                      <th>Command / Action</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody id="ddAuditLogsTableBody">
+                    <!-- Dynamically populated -->
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==========================================
+           3. LIVE NETWORK TOPOLOGY VIEW
            ========================================== -->
       <section id="topologyView" class="page-section">
         <div class="card-panel">
           <div class="panel-header">
-            <h3>🌐 Network Topology Map</h3>
-            <div style="display: flex; gap: 10px;">
-              <button class="btn btn-secondary btn-sm" id="btnOpenAddLinkModal">🔗 Add Connection</button>
-              <button class="btn btn-secondary btn-sm" id="btnImportGns3Links" title="Import links from active GNS3 project">🔄 Import from GNS3</button>
-              <button class="btn btn-secondary btn-sm" id="btnResetTopology">↺ Reset Positions</button>
+            <div>
+              <h3>🌐 Live Interactive Network Topology</h3>
+              <p style="font-size: 12px; color: var(--text-muted); margin-top: 4px;">
+                Real-time GNS3 topology visualization with live device coordinates, dynamic status indicators, interface labels, and fault highlighting.
+              </p>
+            </div>
+            <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+              <span class="badge-link-gns3">Live Read-Only Mirror of GNS3</span>
             </div>
           </div>
 
-          <div class="topology-container">
-            <div class="topology-toolbar">
-              <div class="topology-legend">
-                <span style="font-weight: 600; color: #fff;">Status Legend:</span>
-                <div class="legend-item"><span class="legend-dot online"></span> Online</div>
-                <div class="legend-item"><span class="legend-dot offline"></span> Offline</div>
-                <div class="legend-item"><span class="legend-dot unknown"></span> Unknown</div>
-              </div>
-              <span style="font-size: 12px; color: var(--text-muted);">
-                💡 Tip: Click and drag nodes to rearrange your network topology.
-              </span>
+          <!-- Advanced Filter & Control Bar -->
+          <div class="topology-toolbar-advanced">
+            <div style="display: flex; gap: 8px; flex: 1; min-width: 260px; align-items: center;">
+              <input type="text" class="form-control" id="topologySearchInput" placeholder="🔍 Search device by name, IP, or type..." style="max-width: 260px;" oninput="onTopologySearch()">
+              <select class="form-control" id="topologyTypeFilter" style="width: 140px;" onchange="onTopologyFilterChange()">
+                <option value="ALL">All Device Types</option>
+                <option value="Router">Routers</option>
+                <option value="Switch">Switches</option>
+                <option value="PC">Workstations</option>
+              </select>
+              <select class="form-control" id="topologyStatusFilter" style="width: 130px;" onchange="onTopologyFilterChange()">
+                <option value="ALL">All States</option>
+                <option value="RUNNING">Running Only</option>
+                <option value="STOPPED">Stopped Only</option>
+                <option value="FAULT">Faulted Only</option>
+              </select>
             </div>
 
-            <canvas id="topologyCanvas" width="900" height="480"></canvas>
-            <div style="font-size: 12px; color: var(--text-muted); font-style: italic;">
-              * Note: Connection links are user-defined or imported from GNS3. Visual node status is determined by real-time ICMP ping reachability from the host.
+            <!-- Viewport controls -->
+            <div style="display: flex; gap: 6px; align-items: center;">
+              <button class="btn btn-secondary btn-sm" onclick="zoomTopology(1.2)" title="Zoom In">➕</button>
+              <button class="btn btn-secondary btn-sm" onclick="zoomTopology(0.8)" title="Zoom Out">➖</button>
+              <button class="btn btn-secondary btn-sm" onclick="fitTopologyToScreen()" title="Fit to Screen">⛶ Fit</button>
+              <button class="btn btn-secondary btn-sm" onclick="toggleTopologyFullscreen()" title="Toggle Fullscreen">🖥️ Fullscreen</button>
+            </div>
+          </div>
+
+          <!-- Topology Container with Canvas & Overlay -->
+          <div class="topology-container" id="topologyContainerBox" style="position: relative; overflow: hidden; border-radius: var(--radius-md); background: radial-gradient(circle at center, #0f172a 0%, #060a12 100%); border: 1px solid var(--border-color);">
+            <!-- Live stats header pills inside canvas -->
+            <div style="position: absolute; top: 12px; left: 14px; z-index: 10; display: flex; gap: 8px; flex-wrap: wrap; pointer-events: none;">
+              <span class="badge-status online" id="topRunningCount" style="pointer-events: auto;">Running: 0</span>
+              <span class="badge-status offline" id="topStoppedCount" style="pointer-events: auto;">Stopped: 0</span>
+              <span class="badge-oper-down" id="topFaultCount" style="display: none; pointer-events: auto;">⚠️ Fault Detected: 0</span>
+              <span class="badge-link-gns3" id="topLinksCount" style="pointer-events: auto;">Links: 0</span>
+            </div>
+
+            <canvas id="topologyCanvas" width="1000" height="520" style="cursor: grab; display: block; width: 100%; height: 520px;"></canvas>
+
+            <!-- Floating Tooltip for Hovered Node -->
+            <div id="topologyTooltip" class="topology-popover"></div>
+
+            <div style="padding: 8px 14px; font-size: 11px; color: var(--text-muted); display: flex; justify-content: space-between; background: rgba(15, 23, 42, 0.85); border-top: 1px solid var(--border-color);">
+              <span>💡 <strong>Tip:</strong> Click any device node to open <strong>Advanced Device Details</strong>. Click connection lines to inspect link health. Drag nodes to customize your layout. Mouse wheel to zoom.</span>
+              <span id="topologyZoomDisplay">Zoom: 100%</span>
             </div>
           </div>
         </div>
 
         <!-- Defined Links Table -->
-        <div class="card-panel">
+        <div class="card-panel" style="margin-top: 20px;">
           <div class="panel-header">
             <h3>🔗 Configured Network Links & Interface Connections</h3>
             <button class="btn btn-secondary btn-sm" onclick="loadTopologyData()">🔄 Refresh Links</button>
@@ -404,8 +1076,6 @@
                   <th>Link Health</th>
                   <th>Origin</th>
                   <th>Label</th>
-                  <th>Created</th>
-                  <th>Action</th>
                 </tr>
               </thead>
               <tbody id="topologyLinksTableBody">
@@ -419,64 +1089,208 @@
       <!-- ==========================================
            FEATURE 1: INTERFACE MONITORING VIEW
            ========================================== -->
+      <!-- ==========================================
+           FEATURE 1: ADVANCED INTERFACE MANAGEMENT VIEW
+           ========================================== -->
       <section id="interfacesView" class="page-section">
+        <!-- Dashboard Live Summary & Distribution Grid -->
+        <div class="interfaces-dashboard-header">
+          <!-- 6 Metrics Cards -->
+          <div class="interfaces-summary-grid">
+            <div class="intf-stat-card">
+              <span class="intf-stat-card-title"><span>🔌</span> Total Interfaces</span>
+              <span class="intf-stat-card-val" id="intfStatTotal">0</span>
+              <span class="intf-stat-card-sub">All Tracked Ports</span>
+            </div>
+            <div class="intf-stat-card" style="border-top: 3px solid #34d399;">
+              <span class="intf-stat-card-title"><span>🟢</span> Operational UP</span>
+              <span class="intf-stat-card-val" id="intfStatOperUp" style="color: #34d399;">0</span>
+              <span class="intf-stat-card-sub">Passing Traffic</span>
+            </div>
+            <div class="intf-stat-card" style="border-top: 3px solid #ef4444;">
+              <span class="intf-stat-card-title"><span>🔴</span> Operational DOWN</span>
+              <span class="intf-stat-card-val" id="intfStatOperDown" style="color: #ef4444;">0</span>
+              <span class="intf-stat-card-sub">Physical / Protocol Drop</span>
+            </div>
+            <div class="intf-stat-card" style="border-top: 3px solid #94a3b8;">
+              <span class="intf-stat-card-title"><span>⚪</span> Admin DOWN</span>
+              <span class="intf-stat-card-val" id="intfStatAdminDown" style="color: #94a3b8;">0</span>
+              <span class="intf-stat-card-sub">Disabled (Shutdown)</span>
+            </div>
+            <div class="intf-stat-card" style="border-top: 3px solid #f59e0b;">
+              <span class="intf-stat-card-title"><span>⚠️</span> With Errors / Drops</span>
+              <span class="intf-stat-card-val" id="intfStatWithErrors" style="color: #f59e0b;">0</span>
+              <span class="intf-stat-card-sub">CRC / Input Errors</span>
+            </div>
+            <div class="intf-stat-card" style="border-top: 3px solid #38bdf8;">
+              <span class="intf-stat-card-title"><span>⏱️</span> Recently Changed</span>
+              <span class="intf-stat-card-val" id="intfStatRecentChanges" style="color: #38bdf8;">0</span>
+              <span class="intf-stat-card-sub">Past 24h Transitions</span>
+            </div>
+          </div>
+
+          <!-- Status Distribution Doughnut Chart -->
+          <div class="intf-chart-card">
+            <div style="width: 100%; display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+              <span style="font-size: 11px; font-weight: 700; text-transform: uppercase; color: #94a3b8; letter-spacing: 0.5px;">State Distribution</span>
+              <span id="intfDistributionRatio" style="font-size: 11px; font-weight: 700; color: #34d399;">--% Healthy</span>
+            </div>
+            <div style="position: relative; width: 100%; max-height: 125px; display: flex; justify-content: center;">
+              <canvas id="interfaceStatusChart" style="max-height: 120px; max-width: 200px;"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <!-- Main Interface Inventory Card Panel -->
         <div class="card-panel">
           <div class="panel-header">
             <div>
-              <h3>🔌 Network Interface Telemetry & Operational Health</h3>
+              <h3>🔌 Enterprise Interface Inventory & Telemetry</h3>
               <p style="font-size: 12px; color: var(--text-muted); margin-top: 4px;">
-                Automatic real-time interface monitoring across Cisco IOS routers, EtherSwitches, and VPCS endpoints.
+                Comprehensive port-level state inspection, bandwidth telemetry, and configuration management across Cisco Routers, Switches, and VPCS.
               </p>
             </div>
-            <div style="display: flex; gap: 8px; align-items: center;">
+            <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+              <div class="view-mode-toggle" style="display: inline-flex; gap: 4px; background: #090f1d; padding: 3px; border-radius: 6px; border: 1px solid #1e293b;">
+                <button type="button" class="view-mode-pill active" id="btnViewModeGrids" onclick="setInterfaceViewMode('grids')">
+                  🔲 Switch Grids
+                </button>
+                <button type="button" class="view-mode-pill" id="btnViewModeTable" onclick="setInterfaceViewMode('table')">
+                  📋 Table View
+                </button>
+              </div>
+
+              <button class="btn btn-secondary btn-sm" id="btnToggleAllSwitches" onclick="toggleAllSwitchesCollapse()">
+                <span id="toggleAllSwitchesIcon">⤢</span> <span id="toggleAllSwitchesText">Collapse All</span>
+              </button>
+
+              <div id="interfaceAutoRefreshBadge" class="monitor-status-pill" style="display: none; font-size: 11px; color: #38bdf8;">
+                <span class="pulse-indicator"></span> Auto: <strong id="interfaceAutoRefreshCountdown">30s</strong>
+              </div>
               <button class="btn btn-primary btn-sm" id="btnPollInterfaces" onclick="pollInterfacesNow()">
                 <span>🔄</span> Poll Interfaces Now
               </button>
             </div>
           </div>
 
-          <!-- Filter and stats bar -->
-          <div style="display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; align-items: center;">
-            <input type="text" class="form-control" id="interfaceSearchInput" placeholder="Filter by device or interface..." style="width: 240px;" onkeyup="filterInterfacesTable()">
-            <select class="form-control" id="interfaceStatusFilter" style="width: 160px;" onchange="filterInterfacesTable()">
-              <option value="all">All States</option>
-              <option value="up">Operational UP</option>
-              <option value="down">Operational DOWN</option>
-              <option value="administratively down">Administratively DOWN</option>
-            </select>
-            <div class="monitor-status-pill" id="interfaceCountBadge" style="margin-left: auto;">
-              <span>Interfaces Tracked: <strong id="interfacesTotalCount">0</strong></span>
+          <!-- Filter & Search Toolbar -->
+          <div class="interfaces-control-bar">
+            <!-- Search -->
+            <div style="flex: 1; min-width: 220px;">
+              <input type="text" class="form-control" id="interfaceSearchInput" placeholder="🔍 Search device, port, IP, MAC..." oninput="onInterfaceFilterChange()">
             </div>
+
+            <!-- Device Type Filter -->
+            <select class="form-control" id="interfaceDeviceTypeFilter" style="width: 150px;" onchange="onInterfaceFilterChange()">
+              <option value="ALL">All Device Types</option>
+              <option value="Router">Routers (Cisco)</option>
+              <option value="Switch">Switches (Cisco)</option>
+              <option value="PC">Endpoints (VPCS)</option>
+            </select>
+
+            <!-- Status Filter -->
+            <select class="form-control" id="interfaceStatusFilter" style="width: 170px;" onchange="onInterfaceFilterChange()">
+              <option value="all">All States</option>
+              <option value="up">🟢 Operational UP</option>
+              <option value="down">🔴 Operational DOWN</option>
+              <option value="admin_down">⚪ Admin DOWN</option>
+              <option value="with_errors">⚠️ With Errors / Drops</option>
+            </select>
+
+            <!-- VLAN Filter -->
+            <select class="form-control" id="interfaceVlanFilter" style="width: 130px;" onchange="onInterfaceFilterChange()">
+              <option value="ALL">All VLANs</option>
+            </select>
+
+            <!-- Rows per Page -->
+            <select class="form-control" id="interfacePageSize" style="width: 110px;" onchange="onInterfacePageSizeChange()">
+              <option value="10">10 / page</option>
+              <option value="25" selected>25 / page</option>
+              <option value="50">50 / page</option>
+              <option value="all">Show All</option>
+            </select>
+
+            <!-- Auto Refresh Selector -->
+            <select class="form-control" id="interfaceAutoRefreshSelect" style="width: 140px;" onchange="onInterfaceAutoRefreshChange()">
+              <option value="0">Auto Refresh: Off</option>
+              <option value="10">Auto: 10s</option>
+              <option value="30">Auto: 30s</option>
+              <option value="60">Auto: 60s</option>
+            </select>
           </div>
 
-          <div class="table-responsive">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Device</th>
-                  <th>Interface</th>
-                  <th>IP Address</th>
-                  <th>MAC Address</th>
-                  <th>Admin State</th>
-                  <th>Operational State</th>
-                  <th>Speed / Duplex</th>
-                  <th>Input Errors</th>
-                  <th>Output Errors</th>
-                  <th>Last State Change</th>
-                </tr>
-              </thead>
-              <tbody id="interfacesTableBody">
-                <!-- Dynamically populated -->
-              </tbody>
-            </table>
+          <!-- Switch Sections Container (Primary Switch-by-Switch Grid View) -->
+          <div id="switchSectionsContainer" class="switch-sections-container">
+            <!-- Dynamically populated switch cards, routers, and VPCS grids -->
+          </div>
+
+          <!-- Interfaces Table Container (Alternative Full NOC Table View) -->
+          <div id="interfacesTableContainer" style="display: none;">
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th class="sortable-th" onclick="sortInterfacesTable('device_name')">
+                      Device <span class="sort-icon" id="sort_icon_device_name">↕</span>
+                    </th>
+                    <th>Type</th>
+                    <th class="sortable-th" onclick="sortInterfacesTable('interface_name')">
+                      Interface <span class="sort-icon" id="sort_icon_interface_name">↕</span>
+                    </th>
+                    <th class="sortable-th" onclick="sortInterfacesTable('ip_address')">
+                      IP Address <span class="sort-icon" id="sort_icon_ip_address">↕</span>
+                    </th>
+                    <th>MAC Address</th>
+                    <th>Admin State</th>
+                    <th class="sortable-th" onclick="sortInterfacesTable('oper_status')">
+                      Oper State <span class="sort-icon" id="sort_icon_oper_status">↕</span>
+                    </th>
+                    <th>Speed / Duplex</th>
+                    <th>VLAN</th>
+                    <th class="sortable-th" onclick="sortInterfacesTable('in_errors')">
+                      In Err <span class="sort-icon" id="sort_icon_in_errors">↕</span>
+                    </th>
+                    <th class="sortable-th" onclick="sortInterfacesTable('out_errors')">
+                      Out Err <span class="sort-icon" id="sort_icon_out_errors">↕</span>
+                    </th>
+                    <th>Traffic In/Out</th>
+                    <th class="sortable-th" onclick="sortInterfacesTable('last_change')">
+                      Last State Change <span class="sort-icon" id="sort_icon_last_change">↕</span>
+                    </th>
+                    <th>Last Polled</th>
+                    <th style="text-align: center;">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="interfacesTableBody">
+                  <!-- Dynamically populated -->
+                </tbody>
+              </table>
+            </div>
+
+            <!-- Pagination Bar -->
+            <div class="pagination-container">
+              <div style="font-size: 12px; color: var(--text-muted);">
+                Showing <strong id="intfPageRange" style="color: #f1f5f9;">0-0</strong> of <strong id="intfTotalFilteredCount" style="color: #38bdf8;">0</strong> interfaces
+              </div>
+              <div class="pagination-buttons" id="intfPaginationButtons">
+                <!-- Dynamically populated page pills -->
+              </div>
+            </div>
           </div>
         </div>
 
-        <!-- Interface State Transitions Audit History -->
+        <!-- Historical State Transitions Audit History -->
         <div class="card-panel" style="margin-top: 20px;">
           <div class="panel-header">
-            <h3>📜 Historical Interface State Transitions</h3>
-            <button class="btn btn-secondary btn-sm" onclick="loadInterfaceHistory()">🔄 Refresh History</button>
+            <div>
+              <h3>📜 Historical Interface State Transitions Timeline</h3>
+              <p style="font-size: 12px; color: var(--text-muted); margin-top: 4px;">
+                Audit log of all physical line protocol changes, administrative shutdowns, and flapping events detected.
+              </p>
+            </div>
+            <div style="display: flex; gap: 8px;">
+              <button class="btn btn-secondary btn-sm" onclick="loadInterfaceHistory()">🔄 Refresh History</button>
+            </div>
           </div>
           <div class="table-responsive">
             <table class="data-table">
@@ -496,6 +1310,8 @@
             </table>
           </div>
         </div>
+
+        <!-- Slide-out Drawer is located in the root Modals section for absolute viewport positioning -->
       </section>
 
       <!-- ==========================================
@@ -618,143 +1434,69 @@
       <!-- ==========================================
            FEATURE 6: PERFORMANCE MONITORING VIEW
            ========================================== -->
-      <section id="performanceView" class="page-section">
-        <div class="card-panel">
-          <div class="panel-header">
-            <div>
-              <h3>📈 Device Performance & Resource Utilization</h3>
-              <p style="font-size: 12px; color: var(--text-muted); margin-top: 4px;">
-                Genuine Cisco IOS CPU utilization, memory allocation, interface error counters, and bandwidth throughput.
-              </p>
-            </div>
-            <button class="btn btn-primary btn-sm" onclick="pollPerformanceNow()">
-              <span>🔄</span> Refresh Performance
-            </button>
-          </div>
-
-          <!-- Device Resource Cards Grid -->
-          <div class="stat-grid" id="performanceCardsGrid" style="grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); margin-top: 10px;">
-            <!-- Dynamically populated with CPU/Memory cards -->
-          </div>
-        </div>
-
-        <!-- Historical Performance Trend Chart -->
-        <div class="card-panel" style="margin-top: 20px;">
-          <div class="panel-header">
-            <h3>📊 Historical CPU & Memory Utilization Trends</h3>
-            <select class="form-control" id="perfDeviceSelector" style="width: 200px;" onchange="renderPerformanceChart()">
-              <!-- Options populated dynamically -->
-            </select>
-          </div>
-          <div style="height: 280px; position: relative;">
-            <canvas id="performanceChart"></canvas>
-          </div>
-        </div>
-      </section>
-
       <!-- ==========================================
            FEATURE 5: SYSLOG & SNMP TRAPS VIEW
            ========================================== -->
-      <section id="syslogView" class="page-section">
-        <div class="card-panel">
-          <div class="panel-header">
-            <div>
-              <h3>📋 Live Network Syslog & SNMP Trap Event Stream</h3>
-              <p style="font-size: 12px; color: var(--text-muted); margin-top: 4px;">
-                Actual UDP listeners running on port 514 / 1514 (Syslog) and port 162 / 1162 (SNMP Traps).
-              </p>
-            </div>
-            <button class="btn btn-secondary btn-sm" onclick="loadSyslogData()">
-              <span>🔄</span> Refresh Events
-            </button>
-          </div>
-
-          <!-- Severity Filter Buttons -->
-          <div style="display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap;">
-            <button class="btn btn-secondary btn-sm active" onclick="filterSyslogSeverity('ALL', this)">All</button>
-            <button class="btn btn-secondary btn-sm" onclick="filterSyslogSeverity('CRITICAL', this)" style="color: #ef4444;">Critical / Emergency</button>
-            <button class="btn btn-secondary btn-sm" onclick="filterSyslogSeverity('ERROR', this)" style="color: #f87171;">Errors</button>
-            <button class="btn btn-secondary btn-sm" onclick="filterSyslogSeverity('WARNING', this)" style="color: #fbbf24;">Warnings</button>
-            <button class="btn btn-secondary btn-sm" onclick="filterSyslogSeverity('NOTICE', this)" style="color: #38bdf8;">Notices</button>
-            <button class="btn btn-secondary btn-sm" onclick="filterSyslogSeverity('INFO', this)" style="color: #94a3b8;">Info / Debug</button>
-          </div>
-
-          <div class="table-responsive">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Timestamp</th>
-                  <th>Source Device</th>
-                  <th>Source IP</th>
-                  <th>Facility</th>
-                  <th>Severity</th>
-                  <th>Mnemonic</th>
-                  <th>Event Message</th>
-                </tr>
-              </thead>
-              <tbody id="syslogTableBody">
-                <!-- Dynamically populated -->
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <!-- SNMP Traps Table -->
-        <div class="card-panel" style="margin-top: 20px;">
-          <div class="panel-header">
-            <h3>📡 Received SNMP Traps</h3>
-          </div>
-          <div class="table-responsive">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Timestamp</th>
-                  <th>Source Device</th>
-                  <th>Source IP</th>
-                  <th>Trap OID</th>
-                  <th>Trap Type</th>
-                  <th>Datagram Summary</th>
-                </tr>
-              </thead>
-              <tbody id="snmpTrapsTableBody">
-                <!-- Dynamically populated -->
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </section>
-
       <!-- ==========================================
            FEATURE 7: LAYER 2 VLAN & STP VIEW
            ========================================== -->
       <section id="l2View" class="page-section">
-        <!-- Duplex Mismatch Banner Alert -->
+        <!-- Duplex Mismatch Banner Alert (only shown for genuine Cisco-to-Cisco mismatches) -->
         <div id="duplexMismatchBanner" style="display: none; margin-bottom: 16px;"></div>
 
+        <!-- Quick Summary Cards -->
+        <div class="stat-grid" style="grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); margin-bottom: 16px;">
+          <div class="stat-card">
+            <div class="stat-icon icon-blue">🔀</div>
+            <div class="stat-details">
+              <div class="stat-val" id="l2StatSwitches">0</div>
+              <div class="stat-label">Managed Switches</div>
+            </div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-icon icon-green">🏷️</div>
+            <div class="stat-details">
+              <div class="stat-val" id="l2StatVlans">0</div>
+              <div class="stat-label">Active VLANs</div>
+            </div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-icon icon-amber">⭐</div>
+            <div class="stat-details">
+              <div class="stat-val" id="l2StatRootBridge" style="font-size: 16px;">—</div>
+              <div class="stat-label">STP Root Bridge</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- VLANs Panel -->
         <div class="card-panel">
-          <div class="panel-header">
+          <div class="panel-header" style="flex-wrap: wrap; gap: 10px;">
             <div>
-              <h3>🌿 Layer 2 Managed Switch Telemetry (VLAN, STP, Duplex)</h3>
+              <h3>🌿 Switch VLANs & Ports</h3>
               <p style="font-size: 12px; color: var(--text-muted); margin-top: 4px;">
-                Telemetry from Cisco 3725 EtherSwitch NM-16ESW managed switches.
+                Live VLAN memberships read directly from Cisco switches.
               </p>
             </div>
-            <button class="btn btn-primary btn-sm" onclick="pollL2Now()">
-              <span>🔄</span> Poll Layer 2 Now
-            </button>
+            <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+              <select class="form-control" id="l2SwitchFilter" onchange="renderL2Filtered()" style="width: 170px;">
+                <option value="all">All Switches</option>
+              </select>
+              <button class="btn btn-primary btn-sm" id="btnPollL2Now" onclick="pollL2Now()">
+                <span>🔄</span> Refresh Switches
+              </button>
+            </div>
           </div>
 
-          <!-- VLANs Table -->
-          <h4 style="margin: 12px 0; color: #38bdf8;">VLAN Allocation & Port Memberships</h4>
           <div class="table-responsive">
             <table class="data-table">
               <thead>
                 <tr>
                   <th>Switch</th>
-                  <th>VLAN ID</th>
-                  <th>VLAN Name</th>
+                  <th>VLAN</th>
+                  <th>Name</th>
                   <th>Status</th>
-                  <th>Associated Switchports</th>
+                  <th>Ports</th>
                 </tr>
               </thead>
               <tbody id="vlanTableBody">
@@ -764,13 +1506,18 @@
           </div>
         </div>
 
-        <!-- Spanning-Tree Protocol Section -->
-        <div class="card-panel" style="margin-top: 20px;">
+        <!-- Simplified STP Panel -->
+        <div class="card-panel" style="margin-top: 16px;">
           <div class="panel-header">
-            <h3>🌳 Spanning-Tree Protocol (STP) Topology & Port Roles</h3>
+            <div>
+              <h3>🌳 Spanning Tree (STP) Status</h3>
+              <p style="font-size: 12px; color: var(--text-muted); margin-top: 4px;">
+                Shows which switch is the Root Bridge and whether each port is Forwarding or Blocking.
+              </p>
+            </div>
           </div>
-          <div id="stpContainer">
-            <!-- Dynamically populated with root bridge status and port roles/states -->
+          <div id="stpContainer" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px;">
+            <!-- Dynamically populated -->
           </div>
         </div>
       </section>
@@ -778,63 +1525,6 @@
       <!-- ==========================================
            ADVANCED FEATURE 1: NETWORK DISCOVERY VIEW
            ========================================== -->
-      <section id="discoveryView" class="page-section">
-        <div class="card-panel">
-          <div class="panel-header">
-            <div>
-              <h3>📡 Automatic Network Discovery & Topology Synchronization</h3>
-              <p style="font-size: 12px; color: var(--text-muted); margin-top: 4px;">
-                Discovers GNS3 project nodes, console ports, link connections, local/remote interfaces, and augments topology with Cisco CDP telemetry.
-              </p>
-            </div>
-            <div style="display: flex; gap: 10px; align-items: center;">
-              <span id="discoveryStatusBadge" class="cli-pill">Idle</span>
-              <button class="btn btn-primary btn-sm" id="btnRunDiscovery" onclick="triggerNetworkDiscovery()">
-                <span>⚡</span> Run Full Discovery
-              </button>
-            </div>
-          </div>
-
-          <!-- Summary Metrics Cards -->
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin-bottom: 20px;">
-            <div style="background: rgba(15, 23, 42, 0.6); padding: 14px; border-radius: var(--radius-sm); border: 1px solid var(--border-color); text-align: center;">
-              <div style="font-size: 11px; color: var(--text-muted); text-transform: uppercase;">Total Devices</div>
-              <div id="discTotalDevices" style="font-size: 24px; font-weight: 700; color: #38bdf8; margin-top: 4px;">0</div>
-            </div>
-            <div style="background: rgba(15, 23, 42, 0.6); padding: 14px; border-radius: var(--radius-sm); border: 1px solid var(--border-color); text-align: center;">
-              <div style="font-size: 11px; color: var(--text-muted); text-transform: uppercase;">Topology Links</div>
-              <div id="discTotalLinks" style="font-size: 24px; font-weight: 700; color: #10b981; margin-top: 4px;">0</div>
-            </div>
-            <div style="background: rgba(15, 23, 42, 0.6); padding: 14px; border-radius: var(--radius-sm); border: 1px solid var(--border-color); text-align: center;">
-              <div style="font-size: 11px; color: var(--text-muted); text-transform: uppercase;">CDP Neighbors</div>
-              <div id="discCdpPeers" style="font-size: 24px; font-weight: 700; color: #a855f7; margin-top: 4px;">0</div>
-            </div>
-            <div style="background: rgba(15, 23, 42, 0.6); padding: 14px; border-radius: var(--radius-sm); border: 1px solid var(--border-color); text-align: center;">
-              <div style="font-size: 11px; color: var(--text-muted); text-transform: uppercase;">Recent Changes</div>
-              <div id="discChangesCount" style="font-size: 24px; font-weight: 700; color: #f59e0b; margin-top: 4px;">0</div>
-            </div>
-          </div>
-
-          <!-- Discovered Topology Changes Log -->
-          <h4 style="margin: 16px 0 10px 0; color: #38bdf8;">Recent Topology & CDP Discovery Events</h4>
-          <div class="table-responsive" style="max-height: 280px; overflow-y: auto;">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Timestamp</th>
-                  <th>Change Type</th>
-                  <th>Target</th>
-                  <th>Details</th>
-                </tr>
-              </thead>
-              <tbody id="discoveryChangesTableBody">
-                <tr><td colspan="4" style="text-align: center; color: var(--text-muted);">No discovery events recorded yet.</td></tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </section>
-
       <!-- ==========================================
            ADVANCED FEATURE 2: CONFIGURATION BACKUPS & DRIFT VIEW
            ========================================== -->
@@ -950,72 +1640,6 @@
       <!-- ==========================================
            ADVANCED FEATURE 4: NETWORK IMPACT ANALYSIS VIEW
            ========================================== -->
-      <section id="impactView" class="page-section">
-        <div class="card-panel">
-          <div class="panel-header">
-            <div>
-              <h3>💥 Network Dependency & Cascade Impact Analysis</h3>
-              <p style="font-size: 12px; color: var(--text-muted); margin-top: 4px;">
-                Evaluates network partitions, downstream node dependencies, and affected IP subnets. Distinguishes confirmed failures from suspected impact.
-              </p>
-            </div>
-            <button class="btn btn-primary btn-sm" onclick="runImpactAnalysisNow()">
-              <span>⚡</span> Run Impact Analysis
-            </button>
-          </div>
-
-          <!-- Severity & Root Cause Banner -->
-          <div id="impactSeverityBanner" style="padding: 18px; border-radius: var(--radius-sm); margin-bottom: 20px; border: 1px solid var(--border-color); background: rgba(15, 23, 42, 0.7);">
-            <!-- Populated dynamically -->
-          </div>
-
-          <!-- Summary Metrics Cards -->
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin-bottom: 20px;">
-            <div style="background: rgba(15, 23, 42, 0.6); padding: 14px; border-radius: var(--radius-sm); border: 1px solid var(--border-color); text-align: center;">
-              <div style="font-size: 11px; color: var(--text-muted); text-transform: uppercase;">Total Affected</div>
-              <div id="impactTotalAffected" style="font-size: 24px; font-weight: 700; color: #ef4444; margin-top: 4px;">0</div>
-            </div>
-            <div style="background: rgba(15, 23, 42, 0.6); padding: 14px; border-radius: var(--radius-sm); border: 1px solid var(--border-color); text-align: center;">
-              <div style="font-size: 11px; color: var(--text-muted); text-transform: uppercase;">Confirmed Offline</div>
-              <div id="impactConfirmedDown" style="font-size: 24px; font-weight: 700; color: #dc2626; margin-top: 4px;">0</div>
-            </div>
-            <div style="background: rgba(15, 23, 42, 0.6); padding: 14px; border-radius: var(--radius-sm); border: 1px solid var(--border-color); text-align: center;">
-              <div style="font-size: 11px; color: var(--text-muted); text-transform: uppercase;">Suspected Impact</div>
-              <div id="impactSuspected" style="font-size: 24px; font-weight: 700; color: #f59e0b; margin-top: 4px;">0</div>
-            </div>
-            <div style="background: rgba(15, 23, 42, 0.6); padding: 14px; border-radius: var(--radius-sm); border: 1px solid var(--border-color); text-align: center;">
-              <div style="font-size: 11px; color: var(--text-muted); text-transform: uppercase;">Affected Subnets</div>
-              <div id="impactSubnetsCount" style="font-size: 24px; font-weight: 700; color: #38bdf8; margin-top: 4px;">0</div>
-            </div>
-          </div>
-
-          <!-- Affected Devices Table (Distinguishing Confirmed vs Suspected) -->
-          <h4 style="margin: 16px 0 10px 0; color: #38bdf8;">Impacted Devices Roster</h4>
-          <div class="table-responsive">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Device Name</th>
-                  <th>IP Address</th>
-                  <th>Type</th>
-                  <th>Classification</th>
-                  <th>Reason / Dependency</th>
-                </tr>
-              </thead>
-              <tbody id="impactDevicesTableBody">
-                <tr><td colspan="5" style="text-align: center; color: var(--text-muted);">No impacted devices detected.</td></tr>
-              </tbody>
-            </table>
-          </div>
-
-          <!-- Corroborating Evidence List -->
-          <h4 style="margin: 20px 0 10px 0; color: #38bdf8;">Corroborating Evidence & Upstream Root Points</h4>
-          <ul id="impactEvidenceList" style="list-style-type: disc; padding-left: 20px; color: var(--text-muted); font-size: 13px;">
-            <li>All network paths currently functional.</li>
-          </ul>
-        </div>
-      </section>
-
       <!-- ==========================================
            3d. TROUBLESHOOTING CENTER (FEATURE FOUR)
            ========================================== -->
@@ -1064,18 +1688,26 @@
                   <span>▶</span> Run Ping Test
                 </button>
                 <div id="diagPingResult" style="display: none;">
-                  <div class="diag-metric-grid">
+                  <div class="diag-metric-grid" style="grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));">
                     <div class="diag-metric-card">
                       <div class="diag-metric-lbl">Status</div>
                       <div class="diag-metric-val" id="diagPingStatus">-</div>
                     </div>
                     <div class="diag-metric-card">
-                      <div class="diag-metric-lbl">Avg RTT</div>
-                      <div class="diag-metric-val" id="diagPingAvgRtt">-</div>
+                      <div class="diag-metric-lbl">Sent</div>
+                      <div class="diag-metric-val" id="diagPingSent" style="color: #60a5fa;">-</div>
+                    </div>
+                    <div class="diag-metric-card">
+                      <div class="diag-metric-lbl">Received</div>
+                      <div class="diag-metric-val" id="diagPingReceived" style="color: #34d399;">-</div>
                     </div>
                     <div class="diag-metric-card">
                       <div class="diag-metric-lbl">Loss %</div>
-                      <div class="diag-metric-val" id="diagPingLoss">-</div>
+                      <div class="diag-metric-val" id="diagPingLoss" style="color: #f87171;">-</div>
+                    </div>
+                    <div class="diag-metric-card">
+                      <div class="diag-metric-lbl">Avg RTT</div>
+                      <div class="diag-metric-val" id="diagPingAvgRtt">-</div>
                     </div>
                   </div>
                   <pre class="cli-terminal-box" id="diagPingRaw" style="max-height: 140px; font-size: 11px;"></pre>
@@ -1390,13 +2022,55 @@
 
             <div class="form-group" style="display: flex; align-items: center; gap: 10px; margin-top: 10px;">
               <input type="checkbox" id="settingMonitoringEnabled" checked style="width: 18px; height: 18px; cursor: pointer;">
-              <label for="settingMonitoringEnabled" style="margin-bottom: 0; cursor: pointer;">Enable Background Periodic Monitoring</label>
+              <label for="settingMonitoringEnabled" style="margin-bottom: 0; cursor: pointer;">Enable Background Periodic Monitoring (Ping & Connectivity)</label>
+            </div>
+
+            <div class="form-group" style="display: flex; align-items: center; gap: 10px; margin-top: 8px;">
+              <input type="checkbox" id="settingBackgroundCliPolling" style="width: 18px; height: 18px; cursor: pointer;">
+              <label for="settingBackgroundCliPolling" style="margin-bottom: 0; cursor: pointer;">Enable Background CLI Console Polling (Unchecked: Quiet Console Mode for interactive PuTTY use)</label>
             </div>
 
             <div style="margin-top: 16px;">
               <button type="submit" class="btn btn-primary">Save Monitoring Settings</button>
             </div>
           </form>
+        </div>
+
+        <!-- Unified Monitoring Scheduler Configuration Panel -->
+        <div class="card-panel">
+          <div class="panel-header">
+            <div>
+              <h3>⏱️ Unified Autonomous Monitoring Scheduler</h3>
+              <p style="font-size: 12px; color: var(--text-muted); margin-top: 4px;">
+                Autonomous multi-tier scheduling engine running independent task intervals with device-level mutex locks and capability guards.
+              </p>
+            </div>
+            <div style="display: flex; gap: 8px;">
+              <button class="btn btn-secondary btn-sm" onclick="loadSchedulerStatus()">
+                <span>🔄</span> Refresh Scheduler Status
+              </button>
+            </div>
+          </div>
+
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Task Name</th>
+                  <th>Function / Cadence</th>
+                  <th>Interval</th>
+                  <th>Status</th>
+                  <th>Last Run</th>
+                  <th>Duration</th>
+                  <th>Runs (Errors)</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="schedulerTasksTableBody">
+                <!-- Dynamically populated -->
+              </tbody>
+            </table>
+          </div>
         </div>
 
         <!-- GNS3 Integration Configuration -->
@@ -1505,6 +2179,165 @@
        MODALS
        ========================================== -->
 
+  <!-- Interface Details Slide-out Drawer (Global Viewport Overlay) -->
+  <div class="drawer-backdrop" id="interfaceDetailDrawerBackdrop" onclick="closeInterfaceDrawer()"></div>
+  <div class="interface-drawer" id="interfaceDetailDrawer">
+    <!-- Drawer Header -->
+    <div class="drawer-header">
+      <div class="drawer-title-group">
+        <div class="drawer-title">
+          <span id="drawerInterfaceIcon">🔌</span>
+          <span id="drawerInterfaceTitle">FastEthernet0/0</span>
+        </div>
+        <div style="display: flex; gap: 8px; align-items: center; margin-top: 4px;">
+          <span id="drawerDeviceBadge" class="badge-status" style="background: rgba(14, 165, 233, 0.2); color: #38bdf8; border: 1px solid rgba(14, 165, 233, 0.4);">R1</span>
+          <span id="drawerOperStatusBadge" class="badge-oper-up">🟢 UP</span>
+          <span id="drawerAdminStatusBadge" class="badge-status online" style="font-size: 10px;">ADMIN UP</span>
+        </div>
+      </div>
+      <button class="modal-close-btn" onclick="closeInterfaceDrawer()">&times;</button>
+    </div>
+
+    <!-- Drawer Body -->
+    <div class="drawer-body">
+      <!-- Connected Peer Endpoint Card -->
+      <div id="drawerPeerCard" class="peer-connection-banner">
+        <div>
+          <span style="font-size: 11px; text-transform: uppercase; color: #94a3b8; font-weight: 600;">Topology Link Partner</span>
+          <div style="font-size: 14px; font-weight: 700; color: #fff; margin-top: 2px;">
+            <span id="drawerPeerDeviceName">-</span> <code id="drawerPeerPort" style="color: #38bdf8; font-size: 13px;">[-]</code>
+          </div>
+          <div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;">
+            IP: <span id="drawerPeerIp">-</span>
+          </div>
+        </div>
+        <button class="btn btn-secondary btn-sm" id="btnSwitchToPeer" onclick="switchToPeerInterface()">
+          Inspect Peer ↗
+        </button>
+      </div>
+
+      <!-- Interface Telemetry & Specs Card -->
+      <div class="drawer-section-card">
+        <div class="drawer-section-title">
+          <span>📋</span> Physical & L3 Specifications
+        </div>
+        <div class="drawer-specs-grid">
+          <div class="drawer-spec-item">
+            <span class="drawer-spec-label">IP Address</span>
+            <span class="drawer-spec-val" id="drawerIpAddress">-</span>
+          </div>
+          <div class="drawer-spec-item">
+            <span class="drawer-spec-label">MAC Address</span>
+            <span class="drawer-spec-val" id="drawerMacAddress" style="font-size: 11.5px;">-</span>
+          </div>
+          <div class="drawer-spec-item">
+            <span class="drawer-spec-label">Speed & Duplex</span>
+            <span class="drawer-spec-val" id="drawerSpeedDuplex">-</span>
+          </div>
+          <div class="drawer-spec-item">
+            <span class="drawer-spec-label">VLAN Assignment</span>
+            <span class="drawer-spec-val" id="drawerVlan">-</span>
+          </div>
+          <div class="drawer-spec-item">
+            <span class="drawer-spec-label">MTU Size</span>
+            <span class="drawer-spec-val" id="drawerMtu">1500 Bytes</span>
+          </div>
+          <div class="drawer-spec-item">
+            <span class="drawer-spec-label">Port Description</span>
+            <span class="drawer-spec-val" id="drawerDescription" style="font-weight: 400; font-size: 12px;">-</span>
+          </div>
+          <div class="drawer-spec-item">
+            <span class="drawer-spec-label">Last State Change</span>
+            <span class="drawer-spec-val" id="drawerLastChange" style="font-size: 11px; color: #94a3b8;">-</span>
+          </div>
+          <div class="drawer-spec-item">
+            <span class="drawer-spec-label">Last Successful Poll</span>
+            <span class="drawer-spec-val" id="drawerLastPoll" style="font-size: 11px; color: #94a3b8;">-</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Historical Traffic & Telemetry Charts -->
+      <div class="drawer-section-card">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+          <div class="drawer-section-title" style="margin-bottom: 0;">
+            <span>📈</span> Traffic Telemetry & Bandwidth
+          </div>
+          <div class="chart-tab-pills">
+            <button class="chart-tab-pill active" id="tabRange15m" onclick="changeInterfaceChartRange('15m')">15m</button>
+            <button class="chart-tab-pill" id="tabRange1h" onclick="changeInterfaceChartRange('1h')">1h</button>
+            <button class="chart-tab-pill" id="tabRange24h" onclick="changeInterfaceChartRange('24h')">24h</button>
+            <button class="chart-tab-pill" id="tabRange7d" onclick="changeInterfaceChartRange('7d')">7d</button>
+          </div>
+        </div>
+
+        <!-- Bandwidth Chart (Chart.js) -->
+        <div style="width: 100%; height: 180px; margin-bottom: 14px;">
+          <canvas id="drawerTrafficChart"></canvas>
+        </div>
+
+        <!-- Counters Stats Summary Grid -->
+        <div class="drawer-specs-grid" style="grid-template-columns: repeat(4, 1fr);">
+          <div class="drawer-spec-item">
+            <span class="drawer-spec-label">In Bytes</span>
+            <span class="drawer-spec-val" id="drawerInOctets">0 B</span>
+          </div>
+          <div class="drawer-spec-item">
+            <span class="drawer-spec-label">Out Bytes</span>
+            <span class="drawer-spec-val" id="drawerOutOctets">0 B</span>
+          </div>
+          <div class="drawer-spec-item">
+            <span class="drawer-spec-label">In Packets</span>
+            <span class="drawer-spec-val" id="drawerInPackets">0</span>
+          </div>
+          <div class="drawer-spec-item">
+            <span class="drawer-spec-label">Out Packets</span>
+            <span class="drawer-spec-val" id="drawerOutPackets">0</span>
+          </div>
+          <div class="drawer-spec-item">
+            <span class="drawer-spec-label">In Errors</span>
+            <span class="drawer-spec-val" id="drawerInErrors">0</span>
+          </div>
+          <div class="drawer-spec-item">
+            <span class="drawer-spec-label">Out Errors</span>
+            <span class="drawer-spec-val" id="drawerOutErrors">0</span>
+          </div>
+          <div class="drawer-spec-item">
+            <span class="drawer-spec-label">In Discards</span>
+            <span class="drawer-spec-val" id="drawerInDiscards">0</span>
+          </div>
+          <div class="drawer-spec-item">
+            <span class="drawer-spec-label">Out Discards</span>
+            <span class="drawer-spec-val" id="drawerOutDiscards">0</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Real Interface Configuration Actions -->
+      <div class="drawer-section-card">
+        <div class="drawer-section-title">
+          <span>⚙️</span> Real Device Interface Operations
+        </div>
+        <p style="font-size: 11.5px; color: var(--text-muted); margin-bottom: 12px;">
+          Execute verified configuration changes directly to the Cisco IOS or VPCS running process.
+        </p>
+        <div id="drawerActionsContainer" style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <!-- Dynamically populated based on device capabilities -->
+        </div>
+      </div>
+
+      <!-- Transition History for this Interface -->
+      <div class="drawer-section-card">
+        <div class="drawer-section-title">
+          <span>📜</span> Port Transition Timeline
+        </div>
+        <div class="intf-timeline" id="drawerTimeline">
+          <!-- Dynamically populated -->
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Add Device Modal -->
   <div class="modal-backdrop" id="modalAddDevice">
     <div class="modal-content">
@@ -1571,18 +2404,18 @@
         <input type="hidden" id="editDeviceId">
         <div class="modal-body">
           <div class="form-group">
-            <label for="editDeviceName">Device Name *</label>
-            <input type="text" class="form-control" id="editDeviceName" required>
+            <label for="editDeviceName">Device Name (Synced from GNS3)</label>
+            <input type="text" class="form-control" id="editDeviceName" readonly style="opacity: 0.7; cursor: not-allowed;">
           </div>
 
           <div class="form-group">
-            <label for="editDeviceIp">IPv4 Address *</label>
+            <label for="editDeviceIp">IPv4 Address * <span style="color: #38bdf8; font-weight: normal; font-size: 11px;">(Auto-syncs with Port IP & GNS3)</span></label>
             <input type="text" class="form-control" id="editDeviceIp" required>
           </div>
 
-          <div class="form-group">
-            <label for="editDeviceType">Device Type *</label>
-            <select class="form-control" id="editDeviceType" required>
+          <div class="form-group" style="display: none;">
+            <label for="editDeviceType">Device Type</label>
+            <select class="form-control" id="editDeviceType">
               <option value="Router">Router</option>
               <option value="Switch">Switch</option>
               <option value="PC">PC (Workstation)</option>
@@ -1590,7 +2423,7 @@
             </select>
           </div>
 
-          <div class="form-group">
+          <div class="form-group" style="display: none;">
             <label for="editDeviceDesc">Description</label>
             <input type="text" class="form-control" id="editDeviceDesc">
           </div>
@@ -1602,7 +2435,7 @@
         </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary" onclick="closeModal('modalEditDevice')">Cancel</button>
-          <button type="submit" class="btn btn-primary">Update Device</button>
+          <button type="submit" class="btn btn-primary">💾 Save IP Address</button>
         </div>
       </form>
     </div>
@@ -1621,9 +2454,11 @@
           <div>Status: <span id="pingModalStatusBadge" class="badge-status unknown">-</span></div>
         </div>
 
-        <div style="display: flex; gap: 16px; margin-bottom: 14px; font-size: 13px;">
+        <div style="display: flex; gap: 16px; margin-bottom: 14px; font-size: 13px; flex-wrap: wrap;">
+          <div>Packets Sent: <strong id="pingModalSent" style="color: #60a5fa;">-</strong></div>
+          <div>Packets Received: <strong id="pingModalReceived" style="color: #34d399;">-</strong></div>
+          <div>Packet Loss: <strong id="pingModalLoss" style="color: #f87171;">-</strong></div>
           <div>Response Time: <strong id="pingModalLatency">-</strong></div>
-          <div>Packet Loss: <strong id="pingModalLoss">-</strong></div>
         </div>
 
         <label style="font-size: 12px; font-weight: 600; color: var(--text-muted); display: block; margin-bottom: 6px;">
@@ -1764,6 +2599,542 @@
           </button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- ==========================================
+       ADVANCED DEVICE DETAILS MODAL (7 TABS)
+       ========================================== -->
+  <div class="modal-backdrop" id="modalDeviceDetails">
+    <div class="modal-content modal-extra-wide" style="max-height: 90vh; display: flex; flex-direction: column;">
+      <div class="modal-header" style="flex-shrink: 0;">
+        <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+          <span style="font-size: 24px;" id="devDetailsIcon">🖥️</span>
+          <div>
+            <h3 id="devDetailsTitle" style="margin: 0; font-size: 18px; color: #fff;">Device Details</h3>
+            <div style="display: flex; gap: 8px; margin-top: 4px; font-size: 11px; align-items: center;">
+              <code id="devDetailsIp" style="color: #38bdf8;">192.168.10.1</code>
+              <span class="cli-pill" id="devDetailsPlatform">Cisco IOS</span>
+              <span class="badge-status online" id="devDetailsStatus">ONLINE</span>
+              <span class="badge-link-gns3" id="devDetailsPower">STARTED</span>
+            </div>
+          </div>
+        </div>
+        <button class="modal-close-btn" onclick="closeModal('modalDeviceDetails')">&times;</button>
+      </div>
+
+      <!-- Modal Body with 7 Tabs -->
+      <div class="modal-body" style="overflow-y: auto; flex: 1; padding: 16px 20px;">
+        <input type="hidden" id="devDetailsCurrentId">
+
+        <!-- Tab Navigation Bar -->
+        <div class="device-tabs">
+          <button class="device-tab-btn active" onclick="switchDeviceTab('overview', this)">
+            <span>📊</span> Overview
+          </button>
+          <button class="device-tab-btn" onclick="switchDeviceTab('interfaces', this)">
+            <span>🔌</span> Interfaces
+          </button>
+          <button class="device-tab-btn" onclick="switchDeviceTab('connections', this)">
+            <span>🔗</span> Connections & Neighbors
+          </button>
+          <button class="device-tab-btn" onclick="switchDeviceTab('terminal', this)">
+            <span>💻</span> CLI Terminal
+          </button>
+          <button class="device-tab-btn" onclick="switchDeviceTab('monitoring', this)">
+            <span>📈</span> Monitoring & Ping
+          </button>
+          <button class="device-tab-btn" onclick="switchDeviceTab('configuration', this)">
+            <span>💾</span> Configuration
+          </button>
+          <button class="device-tab-btn" onclick="switchDeviceTab('events', this)">
+            <span>📜</span> Event History
+          </button>
+        </div>
+
+        <!-- TAB 1: OVERVIEW -->
+        <div class="device-tab-pane active" id="devTabOverview">
+          <!-- Device Actions Quick-bar -->
+          <div class="device-action-bar">
+            <span style="font-size: 12px; font-weight: 600; color: #fff; margin-right: 4px;">⚡ Device Actions:</span>
+            <button class="btn btn-secondary btn-sm" onclick="triggerDeviceLifecycleAction('start')" id="btnDevActStart">▶ Start</button>
+            <button class="btn btn-secondary btn-sm" onclick="triggerDeviceLifecycleAction('stop')" id="btnDevActStop">⏹ Stop</button>
+            <button class="btn btn-secondary btn-sm" onclick="triggerDeviceLifecycleAction('restart')" id="btnDevActRestart">🔄 Restart</button>
+            <button class="btn btn-secondary btn-sm" onclick="triggerDeviceLifecycleAction('suspend')" id="btnDevActSuspend">⏸ Suspend</button>
+            <button class="btn btn-primary btn-sm" onclick="switchDeviceTab('terminal')">💻 Terminal</button>
+            <button class="btn btn-secondary btn-sm" onclick="switchDeviceTab('monitoring')">🔍 Ping Test</button>
+            <button class="btn btn-secondary btn-sm" onclick="triggerTakeBackupFromDetails()" id="btnDevActBackup">💾 Backup Config</button>
+            <button class="btn btn-secondary btn-sm" onclick="refreshCurrentDeviceDetails()" style="margin-left: auto;">🔃 Refresh Telemetry</button>
+          </div>
+
+          <!-- Overview Metadata Grid -->
+          <div class="stat-grid" style="grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-bottom: 18px;">
+            <div class="diag-tool-card" style="padding: 12px;">
+              <div class="diag-metric-lbl">Hardware & Vendor</div>
+              <div class="diag-metric-val" id="devMetaVendor" style="font-size: 14px;">Cisco Systems</div>
+              <div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;" id="devMetaModel">c3725 Chassis</div>
+            </div>
+            <div class="diag-tool-card" style="padding: 12px;">
+              <div class="diag-metric-lbl">GNS3 Node ID</div>
+              <div class="diag-metric-val" id="devMetaGns3Id" style="font-size: 12px; font-family: monospace; color: #38bdf8;">-</div>
+              <div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;" id="devMetaProject">Project: Active</div>
+            </div>
+            <div class="diag-tool-card" style="padding: 12px;">
+              <div class="diag-metric-lbl">Management IP & MAC</div>
+              <div class="diag-metric-val" id="devMetaIp" style="font-size: 14px; color: #34d399;">-</div>
+              <div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;" id="devMetaMac">MAC: -</div>
+            </div>
+            <div class="diag-tool-card" style="padding: 12px;">
+              <div class="diag-metric-lbl">CPU & Memory Utilization</div>
+              <div class="diag-metric-val" id="devMetaCpuMem" style="font-size: 14px; color: #fbbf24;">CPU: 0.0% | RAM: 70.7%</div>
+              <div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;" id="devMetaUptime">Uptime: Active</div>
+            </div>
+          </div>
+
+          <!-- Description and Capabilities Box -->
+          <div style="background: rgba(15, 23, 42, 0.5); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 14px; margin-bottom: 14px;">
+            <div style="font-size: 12px; font-weight: 600; color: #fff; margin-bottom: 6px;">📋 Node Description & Capabilities:</div>
+            <p id="devMetaDescription" style="font-size: 13px; color: #cbd5e1; margin: 0 0 10px 0;">-</p>
+            <div id="devMetaCapsBadges" style="display: flex; gap: 6px; flex-wrap: wrap;"></div>
+          </div>
+        </div>
+
+        <!-- TAB 2: INTERFACES -->
+        <div class="device-tab-pane" id="devTabInterfaces">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+            <div>
+              <h4 style="margin: 0; color: #fff; font-size: 14px;">Physical & Virtual Interface Inventory</h4>
+              <p style="margin: 2px 0 0 0; font-size: 11px; color: var(--text-muted);">Real Cisco IOS interface operational telemetry, line protocols, and hardware counters.</p>
+            </div>
+            <button class="btn btn-secondary btn-sm" onclick="reloadDeviceInterfacesInTab()">🔄 Query Device CLI</button>
+          </div>
+
+          <div class="table-responsive" style="max-height: 240px; overflow-y: auto; border: 1px solid var(--border-color); border-radius: var(--radius-sm);">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Interface</th>
+                  <th>IP Address</th>
+                  <th>Admin State</th>
+                  <th>Operational State</th>
+                  <th>Speed / Duplex</th>
+                  <th>In/Out Errors</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="devDetailsInterfacesTableBody">
+                <!-- Dynamically populated -->
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Interface Details & Control Panel (Populated on row selection) -->
+          <div class="interface-detail-card" id="interfaceDetailPanel" style="display: none;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+              <div style="display: flex; align-items: center; gap: 10px;">
+                <h4 style="margin: 0; font-size: 15px; color: #fff;" id="ifPanelName">FastEthernet0/0</h4>
+                <span id="ifPanelOperBadge" class="badge-oper-up">🟢 UP</span>
+                <span id="ifPanelAdminBadge" class="badge-status online">UP</span>
+              </div>
+              <div style="display: flex; gap: 8px;">
+                <button class="btn btn-secondary btn-sm" id="btnIfShutdown" onclick="onInterfaceControlClick('shutdown')">🔌 Shutdown</button>
+                <button class="btn btn-secondary btn-sm" id="btnIfNoShutdown" onclick="onInterfaceControlClick('no_shutdown')">⚡ Enable (no shutdown)</button>
+                <button class="btn btn-secondary btn-sm" onclick="openInterfaceConfigModal('ip')">🌐 Configure IP</button>
+                <button class="btn btn-secondary btn-sm" id="btnIfVlan" onclick="openInterfaceConfigModal('vlan')">🌿 VLAN</button>
+              </div>
+            </div>
+
+            <div class="stat-grid" style="grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; font-size: 12px;">
+              <div>IP Configuration: <strong id="ifPanelIp" style="color: #38bdf8;">-</strong></div>
+              <div>MAC Address: <span id="ifPanelMac" style="font-family: monospace; color: #cbd5e1;">-</span></div>
+              <div>Speed & Duplex: <strong id="ifPanelSpeedDuplex">-</strong></div>
+              <div>Description: <span id="ifPanelDesc" style="color: #cbd5e1;">-</span></div>
+              <div>Traffic Counters: <span id="ifPanelTraffic" style="color: #34d399;">In: 0 pkts | Out: 0 pkts</span></div>
+              <div>Error Counters: <strong id="ifPanelErrors" style="color: #10b981;">0 errors</strong></div>
+              <div style="grid-column: 1/-1;">Connected Remote Neighbor: <strong id="ifPanelNeighbor" style="color: #f1f5f9;">None</strong></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 3: CONNECTIONS & NEIGHBORS -->
+        <div class="device-tab-pane" id="devTabConnections">
+          <div style="margin-bottom: 12px;">
+            <h4 style="margin: 0; color: #fff; font-size: 14px;">GNS3 Topology Links & CDP Neighbors</h4>
+            <p style="margin: 2px 0 0 0; font-size: 11px; color: var(--text-muted);">Direct network connections, remote partner ports, and live link health metrics.</p>
+          </div>
+
+          <div class="table-responsive" style="border: 1px solid var(--border-color); border-radius: var(--radius-sm);">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Local Port</th>
+                  <th>Remote Device</th>
+                  <th>Remote Port</th>
+                  <th>Remote IP</th>
+                  <th>Link Health</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="devDetailsConnectionsTableBody">
+                <!-- Dynamically populated -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- TAB 4: CLI TERMINAL -->
+        <div class="device-tab-pane" id="devTabTerminal">
+          <div class="terminal-embedded">
+            <div class="terminal-top-bar">
+              <div style="display: flex; gap: 10px; align-items: center;">
+                <span style="font-weight: 700; color: #fff;" id="termHeaderDevice">R1 Console</span>
+                <span class="cli-pill" id="termHeaderProtocol">GNS3 Telnet/Console</span>
+                <span class="badge-status online" id="termHeaderStatus">CONNECTED</span>
+              </div>
+              <div style="display: flex; gap: 8px; align-items: center;">
+                <span style="font-size: 11px; color: var(--text-muted);" id="termExecDuration">Ready</span>
+                <button class="btn btn-secondary btn-sm" onclick="copyEmbeddedTerminalOutput()" title="Copy to clipboard">📋 Copy</button>
+                <button class="btn btn-secondary btn-sm" onclick="clearEmbeddedTerminal()" title="Clear screen">🧹 Clear</button>
+                <button class="btn btn-secondary btn-sm" onclick="reconnectEmbeddedTerminal()" title="Reconnect socket">🔄 Reconnect</button>
+              </div>
+            </div>
+
+            <!-- Predefined quick command pills -->
+            <div style="padding: 8px 12px; background: #0c1322; border-bottom: 1px solid #1e293b; display: flex; gap: 6px; flex-wrap: wrap;" id="termQuickCommands">
+              <!-- Dynamically populated with command pills -->
+            </div>
+
+            <pre class="terminal-screen-box" id="embeddedTerminalOutput">Connecting to real device console...</pre>
+
+            <div class="terminal-input-bar">
+              <span class="terminal-prompt-prefix" id="termPromptPrefix">R1#</span>
+              <input type="text" class="terminal-input-field" id="embeddedTerminalInput" placeholder="Type Cisco IOS / VPCS command (e.g. show ip int brief)..." onkeydown="handleTerminalInputKeyDown(event)">
+              <button class="btn btn-primary btn-sm" onclick="submitEmbeddedTerminalCommand()">Execute</button>
+            </div>
+          </div>
+          <div style="font-size: 11px; color: var(--text-muted); margin-top: 6px; display: flex; justify-content: space-between;">
+            <span>💡 Use <strong>ArrowUp</strong> / <strong>ArrowDown</strong> to cycle through command history. Press <strong>Enter</strong> to execute.</span>
+            <span>🛡️ Concurrency lock & audit logging enabled.</span>
+          </div>
+        </div>
+
+        <!-- TAB 5: MONITORING & PING -->
+        <div class="device-tab-pane" id="devTabMonitoring">
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px;">
+            <!-- Real ICMP Ping Probe Card -->
+            <div class="diag-tool-card">
+              <div class="diag-tool-header">
+                <div>
+                  <h4 style="margin: 0; color: #fff; font-size: 14px;">🔍 Live ICMP Diagnostic Ping</h4>
+                  <p style="margin: 2px 0 0 0; font-size: 11px; color: var(--text-muted);">Execute genuine ICMP ping probe from host to this device.</p>
+                </div>
+              </div>
+              <div style="display: flex; gap: 8px; margin: 14px 0;">
+                <input type="text" class="form-control" id="devPingTargetInput" placeholder="Target IP" style="width: 140px;">
+                <select class="form-control" id="devPingCountSelect" style="width: 90px;">
+                  <option value="3">3 pkts</option>
+                  <option value="5" selected>5 pkts</option>
+                  <option value="10">10 pkts</option>
+                </select>
+                <button class="btn btn-primary btn-sm" onclick="executePingFromDetails()">Send Ping</button>
+              </div>
+              <div id="devPingOutput" style="background: rgba(15, 23, 42, 0.6); padding: 10px; border-radius: var(--radius-sm); font-size: 12px; font-family: monospace; min-height: 80px; color: #cbd5e1;">
+                Click 'Send Ping' to test live reachability.
+              </div>
+            </div>
+
+            <!-- Resource Utilization Gauges -->
+            <div class="diag-tool-card">
+              <h4 style="margin: 0 0 14px 0; color: #fff; font-size: 14px;">📊 Hardware Resource Utilization</h4>
+              
+              <div class="perf-meter">
+                <div class="perf-meter-top">
+                  <span style="color: var(--text-muted);">CPU Utilization</span>
+                  <strong id="devDetailsCpuVal">0.0%</strong>
+                </div>
+                <div class="perf-bar-track">
+                  <div class="perf-bar-fill perf-bar-normal" id="devDetailsCpuBar" style="width: 0%;"></div>
+                </div>
+              </div>
+
+              <div class="perf-meter">
+                <div class="perf-meter-top">
+                  <span style="color: var(--text-muted);">Memory Utilization</span>
+                  <strong id="devDetailsMemVal">70.7%</strong>
+                </div>
+                <div class="perf-bar-track">
+                  <div class="perf-bar-fill perf-bar-normal" id="devDetailsMemBar" style="width: 70.7%;"></div>
+                </div>
+              </div>
+
+              <div style="font-size: 11px; color: var(--text-muted); margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--border-color); display: flex; justify-content: space-between;">
+                <span>Errors Total: <strong id="devDetailsErrorsVal" style="color: #10b981;">0</strong></span>
+                <span>Bandwidth: <strong id="devDetailsBandwidthVal" style="color: #38bdf8;">0.0 kbps</strong></span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 6: CONFIGURATION -->
+        <div class="device-tab-pane" id="devTabConfiguration">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+            <div>
+              <h4 style="margin: 0; color: #fff; font-size: 14px;">Cisco IOS Running Configuration & Drift</h4>
+              <p style="margin: 2px 0 0 0; font-size: 11px; color: var(--text-muted);">Genuine device running-config backups with automated drift baseline comparison.</p>
+            </div>
+            <div style="display: flex; gap: 8px;">
+              <button class="btn btn-primary btn-sm" onclick="triggerTakeBackupFromDetails()">💾 Take Instant Backup</button>
+              <button class="btn btn-secondary btn-sm" onclick="triggerCheckDriftFromDetails()">⚖️ Check Drift</button>
+            </div>
+          </div>
+
+          <div style="display: flex; gap: 12px; margin-bottom: 12px; font-size: 12px; align-items: center; background: rgba(15, 23, 42, 0.5); padding: 8px 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-color);">
+            <div>Backup File: <strong id="devConfigFilename" style="color: #38bdf8;">None</strong></div>
+            <div>Created: <span id="devConfigTimestamp" style="color: #cbd5e1;">-</span></div>
+            <div>Drift Status: <span class="badge-status online" id="devConfigDriftBadge">IN SYNC</span></div>
+          </div>
+
+          <pre class="raw-terminal" id="devConfigText" style="max-height: 320px; overflow-y: auto;">No configuration backup on record for this device. Click 'Take Instant Backup' above to retrieve live running-config from device.</pre>
+        </div>
+
+        <!-- TAB 7: EVENT HISTORY -->
+        <div class="device-tab-pane" id="devTabEvents">
+          <div style="margin-bottom: 12px;">
+            <h4 style="margin: 0; color: #fff; font-size: 14px;">Device Audit Trail & State Transitions</h4>
+            <p style="margin: 2px 0 0 0; font-size: 11px; color: var(--text-muted);">Historical interface state changes, configuration actions, and incident alerts for this device.</p>
+          </div>
+
+          <div class="table-responsive" style="max-height: 280px; overflow-y: auto; border: 1px solid var(--border-color); border-radius: var(--radius-sm);">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Timestamp</th>
+                  <th>Event Type</th>
+                  <th>Target / Interface</th>
+                  <th>Status</th>
+                  <th>Details</th>
+                </tr>
+              </thead>
+              <tbody id="devDetailsEventsTableBody">
+                <!-- Dynamically populated -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer" style="flex-shrink: 0;">
+        <button type="button" class="btn btn-secondary" onclick="closeModal('modalDeviceDetails')">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==========================================
+       DISRUPTIVE ACTION CONFIRMATION MODAL
+       ========================================== -->
+  <div class="modal-backdrop" id="modalActionConfirm">
+    <div class="modal-content" style="max-width: 520px;">
+      <div class="modal-header">
+        <h3 style="color: #ef4444;" id="confirmActionTitle">⚠️ Confirm Disruptive Operation</h3>
+        <button class="modal-close-btn" onclick="closeModal('modalActionConfirm')">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p style="font-size: 13px; color: #e2e8f0; margin-bottom: 14px;" id="confirmActionDescription">
+          Are you sure you want to proceed with this operation?
+        </p>
+
+        <div style="background: rgba(15, 23, 42, 0.7); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 12px; margin-bottom: 14px; font-size: 12px;">
+          <div style="margin-bottom: 6px;">Device: <strong id="confirmActionDevice" style="color: #fff;">-</strong></div>
+          <div style="margin-bottom: 6px;">Target: <strong id="confirmActionTarget" style="color: #38bdf8;">-</strong></div>
+          <div style="margin-bottom: 6px;">Requested Operation: <strong id="confirmActionName" style="color: #fbbf24;">-</strong></div>
+          <div style="margin-bottom: 6px;">Expected Impact: <span id="confirmActionImpact" style="color: #fca5a5;">-</span></div>
+          <div>Exact CLI / API Command: <code id="confirmActionCommand" style="color: #34d399; display: block; margin-top: 4px; background: #090d16; padding: 6px; border-radius: 4px;">-</code></div>
+        </div>
+
+        <div style="font-size: 11px; color: var(--text-muted);">
+          🛡️ Explicit confirmation is required. Operations are verified against device hardware state and recorded in the audit log.
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" onclick="closeModal('modalActionConfirm')">Cancel</button>
+        <button type="button" class="btn btn-primary" id="btnExecuteConfirmedAction" style="background: #ef4444; border-color: #ef4444;" onclick="executeConfirmedDeviceAction()">
+          Confirm & Execute
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==========================================
+       INTERFACE CONFIGURATION MODAL
+       ========================================== -->
+  <div class="modal-backdrop" id="modalInterfaceConfig">
+    <div class="modal-content" style="max-width: 540px;">
+      <div class="modal-header">
+        <h3 id="ifConfigModalTitle">🛠️ Configure Interface</h3>
+        <button class="modal-close-btn" onclick="closeModal('modalInterfaceConfig')">&times;</button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="ifConfigType">
+        
+        <div style="margin-bottom: 14px; font-size: 12px; background: rgba(15, 23, 42, 0.6); padding: 10px; border-radius: var(--radius-sm); border: 1px solid var(--border-color);">
+          <div>Target Device: <strong id="ifConfigDeviceName" style="color: #fff;">-</strong></div>
+          <div style="margin-top: 4px;">Target Interface: <code id="ifConfigInterfaceName" style="color: #38bdf8;">-</code></div>
+        </div>
+
+        <!-- Form fields based on configuration type -->
+        <div id="ifConfigDescriptionFields" style="display: none; margin-bottom: 14px;">
+          <label style="font-size: 12px; font-weight: 600; color: #fff; display: block; margin-bottom: 6px;">Interface Description:</label>
+          <input type="text" class="form-control" id="ifConfigDescInput" placeholder="e.g. Uplink to Core SW1" maxlength="150" oninput="updateInterfaceConfigPreview()">
+        </div>
+
+        <div id="ifConfigIpFields" style="display: none; margin-bottom: 14px;">
+          <div style="margin-bottom: 10px;">
+            <label style="font-size: 12px; font-weight: 600; color: #fff; display: block; margin-bottom: 6px;">IPv4 Address:</label>
+            <input type="text" class="form-control" id="ifConfigIpInput" placeholder="e.g. 192.168.10.1" oninput="updateInterfaceConfigPreview()">
+          </div>
+          <div>
+            <label style="font-size: 12px; font-weight: 600; color: #fff; display: block; margin-bottom: 6px;">Subnet Mask:</label>
+            <input type="text" class="form-control" id="ifConfigMaskInput" value="255.255.255.0" placeholder="255.255.255.0" oninput="updateInterfaceConfigPreview()">
+          </div>
+        </div>
+
+        <div id="ifConfigVlanFields" style="display: none; margin-bottom: 14px;">
+          <label style="font-size: 12px; font-weight: 600; color: #fff; display: block; margin-bottom: 6px;">Access VLAN ID (1 - 4094):</label>
+          <input type="number" class="form-control" id="ifConfigVlanInput" placeholder="e.g. 10" min="1" max="4094" oninput="updateInterfaceConfigPreview()">
+        </div>
+
+        <div id="ifConfigTrunkFields" style="display: none; margin-bottom: 14px;">
+          <label style="font-size: 12px; font-weight: 600; color: #fff; display: block; margin-bottom: 6px;">Switchport Trunk Encapsulation & Mode:</label>
+          <div style="font-size: 12px; color: #94a3b8; background: rgba(30, 41, 59, 0.4); padding: 8px; border-radius: var(--radius-sm);">
+            Converts port to IEEE 802.1Q Trunk (<code>switchport mode trunk</code>).
+          </div>
+        </div>
+
+        <div id="ifConfigSpeedDuplexFields" style="display: none; margin-bottom: 14px;">
+          <div style="display: flex; gap: 10px;">
+            <div style="flex: 1;">
+              <label style="font-size: 12px; font-weight: 600; color: #fff; display: block; margin-bottom: 6px;">Port Speed:</label>
+              <select id="ifConfigSpeedInput" class="form-control" onchange="updateInterfaceConfigPreview()">
+                <option value="auto">auto</option>
+                <option value="100">100 Mbps</option>
+                <option value="10">10 Mbps</option>
+              </select>
+            </div>
+            <div style="flex: 1;">
+              <label style="font-size: 12px; font-weight: 600; color: #fff; display: block; margin-bottom: 6px;">Port Duplex:</label>
+              <select id="ifConfigDuplexInput" class="form-control" onchange="updateInterfaceConfigPreview()">
+                <option value="auto">auto</option>
+                <option value="full">full</option>
+                <option value="half">half</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div id="ifConfigPortSecurityFields" style="display: none; margin-bottom: 14px;">
+          <div style="display: flex; gap: 10px; margin-bottom: 10px;">
+            <div style="width: 120px;">
+              <label style="font-size: 12px; font-weight: 600; color: #fff; display: block; margin-bottom: 6px;">Max MACs:</label>
+              <input type="number" id="ifConfigMaxMacInput" class="form-control" value="1" min="1" max="100" oninput="updateInterfaceConfigPreview()">
+            </div>
+            <div style="flex: 1;">
+              <label style="font-size: 12px; font-weight: 600; color: #fff; display: block; margin-bottom: 6px;">Violation Mode:</label>
+              <select id="ifConfigViolationInput" class="form-control" onchange="updateInterfaceConfigPreview()">
+                <option value="shutdown">shutdown (err-disable)</option>
+                <option value="restrict">restrict (drop & alert)</option>
+                <option value="protect">protect (drop silently)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div id="ifConfigPortfastFields" style="display: none; margin-bottom: 14px;">
+          <label style="font-size: 12px; font-weight: 600; color: #fff; display: block; margin-bottom: 6px;">STP PortFast & BPDU Guard:</label>
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <input type="checkbox" id="ifConfigBpduGuardInput" onchange="updateInterfaceConfigPreview()">
+            <label for="ifConfigBpduGuardInput" style="font-size: 12px; color: #cbd5e1; margin: 0;">Enable BPDU Guard (err-disable on BPDU receipt)</label>
+          </div>
+        </div>
+
+        <div id="ifConfigEtherchannelFields" style="display: none; margin-bottom: 14px;">
+          <div style="display: flex; gap: 10px;">
+            <div style="width: 140px;">
+              <label style="font-size: 12px; font-weight: 600; color: #fff; display: block; margin-bottom: 6px;">Channel Group (1 - 6):</label>
+              <input type="number" id="ifConfigChannelGroupInput" class="form-control" value="1" min="1" max="6" oninput="updateInterfaceConfigPreview()">
+            </div>
+            <div style="flex: 1;">
+              <label style="font-size: 12px; font-weight: 600; color: #fff; display: block; margin-bottom: 6px;">LACP / Mode:</label>
+              <select id="ifConfigChannelModeInput" class="form-control" onchange="updateInterfaceConfigPreview()">
+                <option value="on">on (Static EtherChannel)</option>
+                <option value="active">active (LACP Dynamic)</option>
+                <option value="passive">passive (LACP Passive)</option>
+                <option value="desirable">desirable (PAgP Dynamic)</option>
+                <option value="auto">auto (PAgP Passive)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div id="ifConfigDhcpClientFields" style="display: none; margin-bottom: 14px;">
+          <div style="font-size: 12px; color: #94a3b8; background: rgba(30, 41, 59, 0.4); padding: 8px; border-radius: var(--radius-sm);">
+            Acquires dynamic IP via DHCP on this interface (<code>ip address dhcp</code>).
+          </div>
+        </div>
+
+        <!-- Live Command Preview Box -->
+        <div style="background: #090d16; border: 1px solid #1e293b; border-radius: var(--radius-sm); padding: 10px; margin-bottom: 14px;">
+          <div style="font-size: 11px; color: var(--text-muted); margin-bottom: 4px;">Exact Cisco IOS commands to be executed:</div>
+          <code id="ifConfigCommandsPreview" style="font-family: monospace; font-size: 12px; color: #34d399; white-space: pre-wrap;">interface ...</code>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" onclick="closeModal('modalInterfaceConfig')">Cancel</button>
+        <button type="button" class="btn btn-primary" onclick="submitInterfaceConfig()">Apply Configuration</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==========================================
+       TOPOLOGY LINK DETAILS MODAL
+       ========================================== -->
+  <div class="modal-backdrop" id="modalLinkDetails">
+    <div class="modal-content" style="max-width: 560px;">
+      <div class="modal-header">
+        <h3>🔗 Network Connection Link Details</h3>
+        <button class="modal-close-btn" onclick="closeModal('modalLinkDetails')">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; background: rgba(15, 23, 42, 0.6); padding: 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-color);">
+          <div>
+            <div style="font-size: 11px; color: var(--text-muted);">Source Endpoint</div>
+            <strong id="linkModalSrcDev" style="color: #fff; font-size: 15px;">R1</strong>
+            <div style="font-size: 12px; color: #38bdf8;" id="linkModalSrcPort">Fa0/0</div>
+          </div>
+          <div style="font-size: 20px; color: var(--text-muted);">⟷</div>
+          <div style="text-align: right;">
+            <div style="font-size: 11px; color: var(--text-muted);">Destination Endpoint</div>
+            <strong id="linkModalTgtDev" style="color: #fff; font-size: 15px;">SW1</strong>
+            <div style="font-size: 12px; color: #38bdf8;" id="linkModalTgtPort">f1/0</div>
+          </div>
+        </div>
+
+        <div class="stat-grid" style="grid-template-columns: repeat(2, 1fr); gap: 10px; font-size: 12px; margin-bottom: 14px;">
+          <div>Link Health: <span id="linkModalHealth" class="badge-status online">HEALTHY</span></div>
+          <div>Link Type: <strong id="linkModalType" style="color: #38bdf8;">GNS3 Simulator</strong></div>
+          <div>Packet Loss: <strong id="linkModalLoss">0.0%</strong></div>
+          <div>RTT Latency: <strong id="linkModalRtt">-</strong></div>
+          <div style="grid-column: 1/-1;">GNS3 Link ID: <code id="linkModalGns3Id" style="font-size: 11px; color: var(--text-muted);">-</code></div>
+          <div style="grid-column: 1/-1;" id="linkModalFailureRow">Failure Reason: <span id="linkModalFailureReason" style="color: #ef4444;">None</span></div>
+        </div>
+
+        <div style="display: flex; gap: 8px;">
+          <button class="btn btn-secondary btn-sm" id="btnLinkInspectSrc" onclick="inspectLinkEndpoint('src')">Inspect Source Device</button>
+          <button class="btn btn-secondary btn-sm" id="btnLinkInspectTgt" onclick="inspectLinkEndpoint('tgt')">Inspect Destination Device</button>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" onclick="closeModal('modalLinkDetails')">Close</button>
+      </div>
     </div>
   </div>
 
@@ -1927,7 +3298,7 @@
                 <th>Control Action</th>
               </tr>
             </thead>
-            <tbody id="interfacesTableBody">
+            <tbody id="modalInterfacesTableBody">
               <tr><td colspan="5" style="text-align: center; color: var(--text-muted);">Loading interfaces...</td></tr>
             </tbody>
           </table>
@@ -2195,6 +3566,6 @@
   <div id="toastContainer"></div>
 
   <!-- Application Logic -->
-  <script src="/static/app.js?v=3.2"></script>
+  <script src="/static/app.js?v=4.1"></script>
 </body>
 </html>

@@ -1,12 +1,12 @@
 from typing import Dict, Any, Tuple
-from datetime import datetime
 import database
 
 def evaluate_device_result(
     device: Dict[str, Any],
     ping_result: Dict[str, Any],
     failure_threshold: int = 2,
-    high_latency_threshold: float = 150.0
+    high_latency_threshold: float = 150.0,
+    operational_online: bool = False
 ) -> Tuple[str, int]:
     """
     Evaluates the result of a ping check against the device state and configuration.
@@ -18,9 +18,15 @@ def evaluate_device_result(
     current_status = device.get("status", "unknown")
     current_failures = int(device.get("consecutive_failures", 0))
 
-    is_online = ping_result.get("is_online", False)
+    ping_online = ping_result.get("is_online", False)
+    # A started GNS3 node with a reachable console is operationally online even
+    # though its emulated IP is not routable from the host running the dashboard.
+    is_online = ping_online or operational_online
     response_time = ping_result.get("response_time_ms")
     packet_loss = ping_result.get("packet_loss_pct", 100.0)
+    if operational_online and not ping_online:
+        # No ICMP sample exists for a console-only verdict; do not report 100% loss.
+        packet_loss = 0.0
 
     if is_online:
         # Ping succeeded: reset consecutive failures
@@ -34,6 +40,7 @@ def evaluate_device_result(
 
         # 2. Check for High Latency fault
         if response_time is not None and response_time > high_latency_threshold:
+            new_status = "warning"
             active_latency = database.get_active_incident(device_id, "High Response Time")
             if not active_latency:
                 database.create_fault_incident(
@@ -55,6 +62,7 @@ def evaluate_device_result(
 
         # 3. Check for Partial Packet Loss (e.g. 1% - 99%)
         if 0 < packet_loss < 100:
+            new_status = "warning"
             active_loss = database.get_active_incident(device_id, "Packet Loss")
             if not active_loss:
                 database.create_fault_incident(
@@ -81,16 +89,24 @@ def evaluate_device_result(
             # Check if active unreachable incident already exists to avoid duplicate alerts
             active_unreachable = database.get_active_incident(device_id, "Device Unreachable")
             if not active_unreachable:
+                p_state = (device.get("power_state") or "").lower()
+                if device.get("gns3_node_id") and p_state in ("stopped", "suspended"):
+                    friendly_desc = (
+                        f"Device '{device_name}' ({ip_address}) is powered OFF ({p_state}) in GNS3 — "
+                        f"start the device to restore connectivity."
+                    )
+                else:
+                    friendly_desc = (
+                        f"Device '{device_name}' ({ip_address}) is not responding to ping "
+                        f"(failed {new_consecutive_failures} checks) — check its power, cables, or interface status."
+                    )
                 database.create_fault_incident(
                     device_id=device_id,
                     device_name=device_name,
                     ip_address=ip_address,
                     fault_type="Device Unreachable",
                     severity="Critical",
-                    description=(
-                        f"Device '{device_name}' ({ip_address}) failed {new_consecutive_failures} consecutive "
-                        f"ping checks. ICMP echo requests timed out or returned destination unreachable."
-                    )
+                    description=friendly_desc
                 )
         else:
             # Did not reach threshold yet: preserve previous status or remain in current state

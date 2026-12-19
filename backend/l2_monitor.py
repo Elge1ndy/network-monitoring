@@ -9,7 +9,7 @@ import re
 import json
 import logging
 from datetime import datetime
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List
 
 import database
 from cli_manager import cli_manager
@@ -111,18 +111,18 @@ class L2Monitor:
             return {"supported": False, "device_name": dev_name, "message": "N/A (L2 monitoring only for managed switches)"}
 
         # 1. VLAN Monitoring
-        vlan_res = cli_manager.execute_command(dev_id, "show vlan-switch brief")
-        if not vlan_res.get("success") or not vlan_res.get("output"):
-            vlan_res = cli_manager.execute_command(dev_id, "show vlan brief")
+        vlan_res = cli_manager.execute_command(dev_id, "show vlan-switch brief", priority="background")
+        if vlan_res.get("success") and "Invalid input" in (vlan_res.get("output") or ""):
+            vlan_res = cli_manager.execute_command(dev_id, "show vlan brief", priority="background")
         vlans = parse_cisco_vlan_brief(vlan_res.get("output", "")) if vlan_res.get("success") else []
 
         if vlans:
             database.upsert_l2_data(dev_id, "vlan", json.dumps(vlans))
 
         # 2. STP Monitoring
-        stp_res = cli_manager.execute_command(dev_id, "show spanning-tree brief")
-        if not stp_res.get("success") or not stp_res.get("output"):
-            stp_res = cli_manager.execute_command(dev_id, "show spanning-tree")
+        stp_res = cli_manager.execute_command(dev_id, "show spanning-tree brief", priority="background")
+        if stp_res.get("success") and "Invalid input" in (stp_res.get("output") or ""):
+            stp_res = cli_manager.execute_command(dev_id, "show spanning-tree", priority="background")
         stp_data = parse_cisco_spanning_tree(stp_res.get("output", "")) if stp_res.get("success") else {}
 
         if stp_data and stp_data.get("ports"):
@@ -158,22 +158,42 @@ class L2Monitor:
 
             src_dup = None
             dst_dup = None
-            src_speed = None
-            dst_speed = None
 
             for i in src_ifaces:
                 if i["interface_name"].lower() == src_iface_name.lower():
                     src_dup = i.get("duplex", "auto").lower()
-                    src_speed = i.get("speed", "auto").lower()
                     break
+            if not src_dup:
+                for i in src_ifaces:
+                    if src_iface_name.lower() in i["interface_name"].lower() or i.get("duplex", "auto").lower() != "auto":
+                        src_dup = i.get("duplex", "auto").lower()
+                        src_iface_name = i["interface_name"]
+                        break
+                if not src_dup and src_ifaces:
+                    src_dup = src_ifaces[0].get("duplex", "auto").lower()
+                    src_iface_name = src_ifaces[0]["interface_name"]
 
             for i in dst_ifaces:
                 if i["interface_name"].lower() == dst_iface_name.lower():
                     dst_dup = i.get("duplex", "auto").lower()
-                    dst_speed = i.get("speed", "auto").lower()
                     break
+            if not dst_dup:
+                for i in dst_ifaces:
+                    if dst_iface_name.lower() in i["interface_name"].lower() or i.get("duplex", "auto").lower() != "auto":
+                        dst_dup = i.get("duplex", "auto").lower()
+                        dst_iface_name = i["interface_name"]
+                        break
+                if not dst_dup and dst_ifaces:
+                    dst_dup = dst_ifaces[0].get("duplex", "auto").lower()
+                    dst_iface_name = dst_ifaces[0]["interface_name"]
 
-            # Compare duplex settings when both ends report explicit duplex
+            # Only compare duplex when BOTH endpoints are real Cisco IOS managed devices
+            src_conn = database.get_device_connection(src_id) or {}
+            dst_conn = database.get_device_connection(dst_id) or {}
+            if src_conn.get("platform") != "cisco_ios" or dst_conn.get("platform") != "cisco_ios":
+                continue
+
+            # Compare duplex settings when both real Cisco ends report explicit duplex (never create synthetic faults)
             if src_dup and dst_dup and src_dup != "auto" and dst_dup != "auto":
                 if ("half" in src_dup and "full" in dst_dup) or ("full" in src_dup and "half" in dst_dup):
                     mismatch_info = {
@@ -187,21 +207,6 @@ class L2Monitor:
                         "severity": "Warning"
                     }
                     mismatches.append(mismatch_info)
-
-                    # Create or update warning incident
-                    active_dup = database.get_active_incident(src_id, "Duplex Mismatch")
-                    if not active_dup:
-                        database.create_fault_incident(
-                            device_id=src_id,
-                            device_name=f"{src_name} <-> {dst_name}",
-                            ip_address=l.get("source_ip", "0.0.0.0"),
-                            fault_type="Duplex Mismatch",
-                            severity="Warning",
-                            description=(
-                                f"Duplex mismatch discovered between {src_name} ({src_iface_name}: {src_dup}) "
-                                f"and {dst_name} ({dst_iface_name}: {dst_dup}). This causes collision storms and packet drops."
-                            )
-                        )
                     logger.warning(f"[DUPLEX MISMATCH] {src_name} ({src_iface_name}) vs {dst_name} ({dst_iface_name})")
 
         return mismatches

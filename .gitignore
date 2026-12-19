@@ -31,7 +31,10 @@ env/
 ENV/
 .env
 
-# SQLite runtime locks and WAL journal files (main network_monitoring.db is tracked)
+# SQLite databases, backups, and runtime locks
+*.db
+*.bak
+backend/backups/
 backend/*.db-wal
 backend/*.db-shm
 backend/*.db-journal
@@ -51,4 +54,23 @@ dynamips_log.txt
 ~$*
 *.tmp
 *.spec
+.managed_pids.json
+
+# Large binaries, archives, simulator bundles, and local artifacts
+*.exe
+*.zip
+*.gns3p
+*.docx
+*.pdf
+gns3_gui/
+gns3_tools/
+gns3_project/
+images/
+consoles/
+output/
+scratch/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
 

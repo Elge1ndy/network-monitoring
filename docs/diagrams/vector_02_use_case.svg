@@ -1,0 +1,142 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 850" width="100%" height="100%">
+  <defs>
+    <linearGradient id="actorGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#0284c7"/>
+      <stop offset="100%" stop-color="#0369a1"/>
+    </linearGradient>
+    <filter id="ucShadow" x="-5%" y="-5%" width="110%" height="110%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#000" flood-opacity="0.1"/>
+    </filter>
+  </defs>
+
+  <rect width="1000" height="850" fill="#f8fafc" rx="8" stroke="#cbd5e1" stroke-width="2"/>
+
+  <!-- Title Banner -->
+  <rect x="25" y="15" width="950" height="45" rx="6" fill="#0f172a"/>
+  <text x="500" y="44" fill="#ffffff" font-size="18" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">
+    Figure 4.2: NetFault NOC UML Use Case Diagram
+  </text>
+
+  <!-- System Boundary Box -->
+  <rect x="220" y="80" width="560" height="745" rx="10" fill="#ffffff" stroke="#0284c7" stroke-width="2" filter="url(#ucShadow)"/>
+  <rect x="220" y="80" width="560" height="32" rx="8" fill="#e0f2fe"/>
+  <text x="500" y="102" fill="#0369a1" font-size="14" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">
+    NetFault NOC System Boundary
+  </text>
+
+  <!-- ACTOR 1: Network Operator (Left) -->
+  <g transform="translate(45, 170)">
+    <circle cx="50" cy="30" r="18" fill="url(#actorGrad)" stroke="#0f172a" stroke-width="1.5"/>
+    <line x1="50" y1="48" x2="50" y2="95" stroke="#0f172a" stroke-width="3"/>
+    <line x1="20" y1="65" x2="80" y2="65" stroke="#0f172a" stroke-width="3"/>
+    <line x1="50" y1="95" x2="25" y2="140" stroke="#0f172a" stroke-width="3"/>
+    <line x1="50" y1="95" x2="75" y2="140" stroke="#0f172a" stroke-width="3"/>
+    <text x="50" y="165" fill="#0f172a" font-size="13" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">NOC Operator</text>
+    <text x="50" y="180" fill="#64748b" font-size="10.5" font-family="Segoe UI, Arial" text-anchor="middle">(Telemetry &amp; Diagnostics)</text>
+  </g>
+
+  <!-- ACTOR 2: Network Administrator (Left Bottom) -->
+  <g transform="translate(45, 480)">
+    <circle cx="50" cy="30" r="18" fill="url(#actorGrad)" stroke="#0f172a" stroke-width="1.5"/>
+    <line x1="50" y1="48" x2="50" y2="95" stroke="#0f172a" stroke-width="3"/>
+    <line x1="20" y1="65" x2="80" y2="65" stroke="#0f172a" stroke-width="3"/>
+    <line x1="50" y1="95" x2="25" y2="140" stroke="#0f172a" stroke-width="3"/>
+    <line x1="50" y1="95" x2="75" y2="140" stroke="#0f172a" stroke-width="3"/>
+    <text x="50" y="165" fill="#0f172a" font-size="13" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">Network Admin</text>
+    <text x="50" y="180" fill="#64748b" font-size="10.5" font-family="Segoe UI, Arial" text-anchor="middle">(Full Provisioning &amp; Control)</text>
+  </g>
+
+  <!-- ACTOR 3: External GNS3 Server (Right) -->
+  <g transform="translate(850, 320)">
+    <rect x="0" y="0" width="105" height="120" rx="8" fill="#f1f5f9" stroke="#334155" stroke-width="2"/>
+    <rect x="0" y="0" width="105" height="26" rx="6" fill="#334155"/>
+    <text x="52" y="18" fill="#ffffff" font-size="11" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">&lt;&lt;Service&gt;&gt;</text>
+    <text x="52" y="55" fill="#0f172a" font-size="13" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">GNS3 REST</text>
+    <text x="52" y="75" fill="#0284c7" font-size="11" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">Server</text>
+    <text x="52" y="98" fill="#64748b" font-size="9.5" font-family="Segoe UI, Arial" text-anchor="middle">Port 3080</text>
+  </g>
+
+  <!-- ACTOR 4: Background Scheduler (Right Bottom) -->
+  <g transform="translate(850, 560)">
+    <rect x="0" y="0" width="105" height="110" rx="8" fill="#f0fdf4" stroke="#16a34a" stroke-width="2"/>
+    <rect x="0" y="0" width="105" height="26" rx="6" fill="#16a34a"/>
+    <text x="52" y="18" fill="#ffffff" font-size="11" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">&lt;&lt;System&gt;&gt;</text>
+    <text x="52" y="55" fill="#0f172a" font-size="12" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">Background</text>
+    <text x="52" y="73" fill="#15803d" font-size="12" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">Scheduler</text>
+    <text x="52" y="94" fill="#64748b" font-size="9.5" font-family="Segoe UI, Arial" text-anchor="middle">FastAPI Tasks</text>
+  </g>
+
+  <!-- USE CASES (Ovals) -->
+  <!-- UC-01 -->
+  <ellipse cx="370" cy="140" rx="120" ry="24" fill="#f0f9ff" stroke="#0284c7" stroke-width="2"/>
+  <text x="370" y="145" fill="#0f172a" font-size="11" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">UC-01: Monitor Live Topology Map</text>
+
+  <!-- UC-02 -->
+  <ellipse cx="370" cy="205" rx="120" ry="24" fill="#f0f9ff" stroke="#0284c7" stroke-width="2"/>
+  <text x="370" y="210" fill="#0f172a" font-size="11" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">UC-02: View Latency Health Charts</text>
+
+  <!-- UC-03 -->
+  <ellipse cx="370" cy="270" rx="120" ry="24" fill="#f0f9ff" stroke="#0284c7" stroke-width="2"/>
+  <text x="370" y="275" fill="#0f172a" font-size="11" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">UC-03: Inspect Active Fault Alerts</text>
+
+  <!-- UC-04 -->
+  <ellipse cx="370" cy="335" rx="120" ry="24" fill="#f0f9ff" stroke="#0284c7" stroke-width="2"/>
+  <text x="370" y="340" fill="#0f172a" font-size="11" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">UC-04: Execute Diagnostic Ping Test</text>
+
+  <!-- UC-05 -->
+  <ellipse cx="370" cy="405" rx="120" ry="24" fill="#f0f9ff" stroke="#0284c7" stroke-width="2"/>
+  <text x="370" y="410" fill="#0f172a" font-size="11" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">UC-05: Execute Diagnostic CLI</text>
+
+  <!-- UC-06 Included -->
+  <ellipse cx="640" cy="405" rx="110" ry="24" fill="#fef2f2" stroke="#ef4444" stroke-width="2"/>
+  <text x="640" y="410" fill="#991b1b" font-size="11" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">UC-06: Acquire Socket Mutex Lock</text>
+
+  <!-- UC-07 -->
+  <ellipse cx="370" cy="480" rx="120" ry="24" fill="#f0f9ff" stroke="#0284c7" stroke-width="2"/>
+  <text x="370" y="485" fill="#0f172a" font-size="11" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">UC-07: Provision VLANs &amp; Ports</text>
+
+  <!-- UC-08 -->
+  <ellipse cx="370" cy="550" rx="120" ry="24" fill="#f0f9ff" stroke="#0284c7" stroke-width="2"/>
+  <text x="370" y="555" fill="#0f172a" font-size="11" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">UC-08: Adjust STP Bridge Priority</text>
+
+  <!-- UC-09 -->
+  <ellipse cx="370" cy="620" rx="120" ry="24" fill="#f0f9ff" stroke="#0284c7" stroke-width="2"/>
+  <text x="370" y="625" fill="#0f172a" font-size="11" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">UC-09: Provision OSPF &amp; DHCP</text>
+
+  <!-- UC-10 -->
+  <ellipse cx="370" cy="690" rx="120" ry="24" fill="#f0f9ff" stroke="#0284c7" stroke-width="2"/>
+  <text x="370" y="695" fill="#0f172a" font-size="11" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">UC-10: Take Instant Config Backup</text>
+
+  <!-- UC-11 (GNS3 Sync) -->
+  <ellipse cx="640" cy="550" rx="110" ry="24" fill="#f0fdf4" stroke="#16a34a" stroke-width="2"/>
+  <text x="640" y="555" fill="#166534" font-size="11" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">UC-11: Sync GNS3 Topology</text>
+
+  <!-- UC-12 (RCA) -->
+  <ellipse cx="640" cy="660" rx="110" ry="24" fill="#fffbeb" stroke="#f59e0b" stroke-width="2"/>
+  <text x="640" y="665" fill="#b45309" font-size="11" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">UC-12: Correlate Root Cause (RCA)</text>
+
+  <!-- CONNECTIONS (Actor 1 -> Use Cases) -->
+  <line x1="125" y1="210" x2="250" y2="140" stroke="#0f172a" stroke-width="1.8"/>
+  <line x1="125" y1="220" x2="250" y2="205" stroke="#0f172a" stroke-width="1.8"/>
+  <line x1="125" y1="230" x2="250" y2="270" stroke="#0f172a" stroke-width="1.8"/>
+  <line x1="125" y1="240" x2="250" y2="335" stroke="#0f172a" stroke-width="1.8"/>
+  <line x1="125" y1="250" x2="250" y2="405" stroke="#0f172a" stroke-width="1.8"/>
+
+  <!-- CONNECTIONS (Actor 2 -> Admin Use Cases) -->
+  <line x1="125" y1="520" x2="250" y2="480" stroke="#0f172a" stroke-width="1.8"/>
+  <line x1="125" y1="535" x2="250" y2="550" stroke="#0f172a" stroke-width="1.8"/>
+  <line x1="125" y1="550" x2="250" y2="620" stroke="#0f172a" stroke-width="1.8"/>
+  <line x1="125" y1="565" x2="250" y2="690" stroke="#0f172a" stroke-width="1.8"/>
+
+  <!-- INCLUDE RELATION (UC-05 -> UC-06) -->
+  <line x1="490" y1="405" x2="530" y2="405" stroke="#ef4444" stroke-width="2" stroke-dasharray="5,4"/>
+  <text x="510" y="398" fill="#b91c1c" font-size="9" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">&lt;&lt;include&gt;&gt;</text>
+
+  <!-- CONNECTIONS (External GNS3 Server) -->
+  <line x1="750" y1="550" x2="850" y2="400" stroke="#0369a1" stroke-width="1.8" stroke-dasharray="4,4"/>
+  <text x="805" y="470" fill="#0369a1" font-size="9" font-weight="bold" font-family="Segoe UI, Arial">REST API</text>
+
+  <!-- CONNECTIONS (Scheduler -> UC-11, UC-12) -->
+  <line x1="850" y1="610" x2="750" y2="560" stroke="#16a34a" stroke-width="1.8"/>
+  <line x1="850" y1="630" x2="750" y2="660" stroke="#16a34a" stroke-width="1.8"/>
+</svg>

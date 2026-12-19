@@ -1,0 +1,185 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1050 780" width="100%" height="100%">
+  <defs>
+    <linearGradient id="gradTop" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#0284c7"/>
+      <stop offset="100%" stop-color="#0369a1"/>
+    </linearGradient>
+    <linearGradient id="gradMid" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#1e293b"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+    <linearGradient id="gradBot" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#334155"/>
+      <stop offset="100%" stop-color="#1e293b"/>
+    </linearGradient>
+    <filter id="shadow" x="-5%" y="-5%" width="110%" height="110%">
+      <feDropShadow dx="0" dy="4" stdDeviation="4" flood-color="#000" flood-opacity="0.12"/>
+    </filter>
+    <marker id="arrow" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0284c7"/>
+    </marker>
+    <marker id="arrowGreen" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#10b981"/>
+    </marker>
+  </defs>
+
+  <!-- Canvas Background -->
+  <rect width="1050" height="780" fill="#f8fafc" rx="8" stroke="#cbd5e1" stroke-width="2"/>
+
+  <!-- Main Header -->
+  <rect x="25" y="20" width="1000" height="50" rx="6" fill="#0f172a"/>
+  <text x="525" y="52" fill="#ffffff" font-size="20" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle" letter-spacing="0.5">
+    Figure 4.1: NetFault NOC Multi-Tier System Architecture &amp; Component Interconnects
+  </text>
+
+  <!-- ================= TIER 1: PRESENTATION ================= -->
+  <rect x="35" y="85" width="980" height="175" rx="8" fill="#ffffff" stroke="#0284c7" stroke-width="2.5" filter="url(#shadow)"/>
+  <rect x="35" y="85" width="980" height="34" rx="6" fill="url(#gradTop)"/>
+  <text x="55" y="108" fill="#ffffff" font-size="14" font-weight="bold" font-family="Segoe UI, Arial">
+    1. PRESENTATION TIER — Single-Page Web Client (Browser Dashboard UI)
+  </text>
+  <text x="980" y="108" fill="#e0f2fe" font-size="11" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="end">
+    Vanilla HTML5 / Modern CSS / ES6 JavaScript (Zero Framework Overhead)
+  </text>
+
+  <!-- Module 1.1 -->
+  <rect x="55" y="132" width="220" height="110" rx="6" fill="#f0f9ff" stroke="#bae6fd" stroke-width="1.5"/>
+  <rect x="55" y="132" width="220" height="26" rx="4" fill="#0284c7"/>
+  <text x="165" y="150" fill="#ffffff" font-size="12" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">Topology Graph Canvas</text>
+  <text x="65" y="174" fill="#334155" font-size="10.5" font-family="Segoe UI, Arial">• HTML5 Dynamic Force Canvas</text>
+  <text x="65" y="192" fill="#334155" font-size="10.5" font-family="Segoe UI, Arial">• Live Link Health (Green/Red)</text>
+  <text x="65" y="210" fill="#334155" font-size="10.5" font-family="Segoe UI, Arial">• Real-time Node Drag &amp; Coords</text>
+  <text x="65" y="228" fill="#0369a1" font-size="10" font-weight="bold" font-family="Segoe UI, Arial">Sub-second Visual Rerendering</text>
+
+  <!-- Module 1.2 -->
+  <rect x="295" y="132" width="220" height="110" rx="6" fill="#f0f9ff" stroke="#bae6fd" stroke-width="1.5"/>
+  <rect x="295" y="132" width="220" height="26" rx="4" fill="#0284c7"/>
+  <text x="405" y="150" fill="#ffffff" font-size="12" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">NOC Telemetry Dashboard</text>
+  <text x="305" y="174" fill="#334155" font-size="10.5" font-family="Segoe UI, Arial">• Real-time Host Ping Latency</text>
+  <text x="305" y="192" fill="#334155" font-size="10.5" font-family="Segoe UI, Arial">• Interface Oper/Admin Metrics</text>
+  <text x="305" y="210" fill="#334155" font-size="10.5" font-family="Segoe UI, Arial">• Filterable Active Faults Feed</text>
+  <text x="305" y="228" fill="#0369a1" font-size="10" font-weight="bold" font-family="Segoe UI, Arial">Auto-refresh every 8000 ms</text>
+
+  <!-- Module 1.3 -->
+  <rect x="535" y="132" width="220" height="110" rx="6" fill="#f0f9ff" stroke="#bae6fd" stroke-width="1.5"/>
+  <rect x="535" y="132" width="220" height="26" rx="4" fill="#0284c7"/>
+  <text x="645" y="150" fill="#ffffff" font-size="12" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">Cisco Provisioning Studios</text>
+  <text x="545" y="174" fill="#334155" font-size="10.5" font-family="Segoe UI, Arial">• VLAN Studio (802.1Q create/map)</text>
+  <text x="545" y="192" fill="#334155" font-size="10.5" font-family="Segoe UI, Arial">• STP Root Priority Controller</text>
+  <text x="545" y="210" fill="#334155" font-size="10.5" font-family="Segoe UI, Arial">• OSPF Area &amp; DHCP Scopes</text>
+  <text x="545" y="228" fill="#0369a1" font-size="10" font-weight="bold" font-family="Segoe UI, Arial">Live CLI Hardware Verification</text>
+
+  <!-- Module 1.4 -->
+  <rect x="775" y="132" width="220" height="110" rx="6" fill="#f0fdf4" stroke="#bbf7d0" stroke-width="1.5"/>
+  <rect x="775" y="132" width="220" height="26" rx="4" fill="#10b981"/>
+  <text x="885" y="150" fill="#ffffff" font-size="12" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">In-Memory Cache &amp; Shell</text>
+  <text x="785" y="174" fill="#334155" font-size="10.5" font-family="Segoe UI, Arial">• deviceConfigCache Object</text>
+  <text x="785" y="192" fill="#334155" font-size="10.5" font-family="Segoe UI, Arial">• Instant Zero-Reload Tab Switch</text>
+  <text x="785" y="210" fill="#334155" font-size="10.5" font-family="Segoe UI, Arial">• Web Serial Diagnostic Terminal</text>
+  <text x="785" y="228" fill="#15803d" font-size="10" font-weight="bold" font-family="Segoe UI, Arial">Zero-Jitter Persistent UI</text>
+
+  <!-- Link Tier 1 -> Tier 2 -->
+  <line x1="280" y1="260" x2="280" y2="300" stroke="#0284c7" stroke-width="3" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+  <text x="290" y="285" fill="#0369a1" font-size="10" font-weight="bold" font-family="Segoe UI, Arial">HTTP REST /api/*</text>
+
+  <line x1="780" y1="260" x2="780" y2="300" stroke="#10b981" stroke-width="3" stroke-dasharray="6,4" marker-end="url(#arrowGreen)"/>
+  <text x="790" y="285" fill="#15803d" font-size="10" font-weight="bold" font-family="Segoe UI, Arial">JSON Status &amp; Telemetry</text>
+
+  <!-- ================= TIER 2: APPLICATION LOGIC ================= -->
+  <rect x="35" y="300" width="980" height="230" rx="8" fill="#ffffff" stroke="#1e293b" stroke-width="2.5" filter="url(#shadow)"/>
+  <rect x="35" y="300" width="980" height="34" rx="6" fill="url(#gradMid)"/>
+  <text x="55" y="323" fill="#ffffff" font-size="14" font-weight="bold" font-family="Segoe UI, Arial">
+    2. APPLICATION &amp; LOGIC TIER — FastAPI Asynchronous Engine Core (Python 3.11 / Port 8000)
+  </text>
+  <text x="980" y="323" fill="#94a3b8" font-size="11" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="end">
+    High-Concurrency Non-Blocking ASGI Microservices
+  </text>
+
+  <!-- Engine 2.1 -->
+  <rect x="55" y="348" width="215" height="165" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <rect x="55" y="348" width="215" height="26" rx="4" fill="#334155"/>
+  <text x="162" y="366" fill="#ffffff" font-size="11.5" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">API Gateways &amp; Routers</text>
+  <text x="65" y="392" fill="#0f172a" font-size="10" font-family="Consolas, monospace">/api/devices (Profiles)</text>
+  <text x="65" y="412" fill="#0f172a" font-size="10" font-family="Consolas, monospace">/api/topology (Links)</text>
+  <text x="65" y="432" fill="#0f172a" font-size="10" font-family="Consolas, monospace">/api/cli/exec (Protected)</text>
+  <text x="65" y="452" fill="#0f172a" font-size="10" font-family="Consolas, monospace">/api/gns3/sync (Engine)</text>
+  <text x="65" y="472" fill="#0f172a" font-size="10" font-family="Consolas, monospace">/api/config/backup</text>
+  <text x="65" y="496" fill="#0284c7" font-size="9.5" font-weight="bold" font-family="Segoe UI, Arial">FastAPI JSON Serialization</text>
+
+  <!-- Engine 2.2 -->
+  <rect x="290" y="348" width="225" height="165" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <rect x="290" y="348" width="225" height="26" rx="4" fill="#334155"/>
+  <text x="402" y="366" fill="#ffffff" font-size="11.5" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">Unified Telemetry Scheduler</text>
+  <text x="300" y="392" fill="#334155" font-size="10" font-family="Segoe UI, Arial">• Device Ping Sweep (15s cycle)</text>
+  <text x="300" y="412" fill="#334155" font-size="10" font-family="Segoe UI, Arial">• Interface State Poller (30s cycle)</text>
+  <text x="300" y="432" fill="#334155" font-size="10" font-family="Segoe UI, Arial">• Link Monitoring Engine (15s)</text>
+  <text x="300" y="452" fill="#334155" font-size="10" font-family="Segoe UI, Arial">• SNMP Trap UDP 162 Listener</text>
+  <text x="300" y="472" fill="#334155" font-size="10" font-family="Segoe UI, Arial">• CPU / RAM Performance Logs</text>
+  <text x="300" y="496" fill="#0284c7" font-size="9.5" font-weight="bold" font-family="Segoe UI, Arial">Multi-threaded Background Pool</text>
+
+  <!-- Engine 2.3 -->
+  <rect x="535" y="348" width="225" height="165" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <rect x="535" y="348" width="225" height="26" rx="4" fill="#1e293b"/>
+  <text x="647" y="366" fill="#ffffff" font-size="11.5" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">Hardware CLI Mutex Lock</text>
+  <text x="545" y="392" fill="#b91c1c" font-size="10" font-weight="bold" font-family="Segoe UI, Arial">_device_locks[dev_id] = Lock()</text>
+  <text x="545" y="412" fill="#334155" font-size="10" font-family="Segoe UI, Arial">• Non-blocking socket acquisition</text>
+  <text x="545" y="432" fill="#334155" font-size="10" font-family="Segoe UI, Arial">• Zero 429 Error Graceful Fallback</text>
+  <text x="545" y="452" fill="#334155" font-size="10" font-family="Segoe UI, Arial">• Cisco IOS 4s / VPCS 2.5s Timeout</text>
+  <text x="545" y="472" fill="#334155" font-size="10" font-family="Segoe UI, Arial">• Safe Command Sanitizer Filter</text>
+  <text x="545" y="496" fill="#15803d" font-size="9.5" font-weight="bold" font-family="Segoe UI, Arial">Guaranteed Zero Race Conditions</text>
+
+  <!-- Engine 2.4 -->
+  <rect x="780" y="348" width="215" height="165" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <rect x="780" y="348" width="215" height="26" rx="4" fill="#1e293b"/>
+  <text x="887" y="366" fill="#ffffff" font-size="11.5" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">Graph RCA Engine</text>
+  <text x="790" y="392" fill="#334155" font-size="10" font-family="Segoe UI, Arial">• Network DAG Representation</text>
+  <text x="790" y="412" fill="#334155" font-size="10" font-family="Segoe UI, Arial">• Upstream Tree Path Traversal</text>
+  <text x="790" y="432" fill="#334155" font-size="10" font-family="Segoe UI, Arial">• Cascading Alarm Suppression</text>
+  <text x="790" y="452" fill="#334155" font-size="10" font-family="Segoe UI, Arial">• Root Cause vs Symptom Flag</text>
+  <text x="790" y="472" fill="#334155" font-size="10" font-family="Segoe UI, Arial">• Auto-Healing Trigger Hook</text>
+  <text x="790" y="496" fill="#0284c7" font-size="9.5" font-weight="bold" font-family="Segoe UI, Arial">Sub-2s Correlation Speed</text>
+
+  <!-- Link Tier 2 -> Tier 3 -->
+  <line x1="260" y1="530" x2="260" y2="570" stroke="#0284c7" stroke-width="3" stroke-dasharray="6,4" marker-end="url(#arrow)"/>
+  <text x="270" y="555" fill="#0369a1" font-size="10" font-weight="bold" font-family="Segoe UI, Arial">SQLAlchemy ORM / SQLite</text>
+
+  <line x1="720" y1="530" x2="720" y2="570" stroke="#10b981" stroke-width="3" stroke-dasharray="6,4" marker-end="url(#arrowGreen)"/>
+  <text x="730" y="555" fill="#15803d" font-size="10" font-weight="bold" font-family="Segoe UI, Arial">Raw Telnet RFC 854 / GNS3 REST 3080</text>
+
+  <!-- ================= TIER 3: DATA & SIMULATION ================= -->
+  <rect x="35" y="570" width="980" height="180" rx="8" fill="#ffffff" stroke="#334155" stroke-width="2.5" filter="url(#shadow)"/>
+  <rect x="35" y="570" width="980" height="34" rx="6" fill="url(#gradBot)"/>
+  <text x="55" y="593" fill="#ffffff" font-size="14" font-weight="bold" font-family="Segoe UI, Arial">
+    3. DATA PERSISTENCE &amp; HARDWARE SIMULATION TIER (Database &amp; Cisco Infrastructure)
+  </text>
+  <text x="980" y="593" fill="#cbd5e1" font-size="11" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="end">
+    SQLite3 Engine + Dynamips Virtualized Enterprise Nodes
+  </text>
+
+  <!-- DB 3.1 -->
+  <rect x="55" y="618" width="280" height="115" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <rect x="55" y="618" width="280" height="24" rx="4" fill="#475569"/>
+  <text x="195" y="635" fill="#ffffff" font-size="11.5" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">SQLite3 Relational DB (WAL Mode)</text>
+  <text x="65" y="658" fill="#334155" font-size="10" font-family="Segoe UI, Arial">• devices &amp; interfaces (States, IP, MAC)</text>
+  <text x="65" y="675" fill="#334155" font-size="10" font-family="Segoe UI, Arial">• topology_links &amp; link_health</text>
+  <text x="65" y="692" fill="#334155" font-size="10" font-family="Segoe UI, Arial">• fault_incidents (RCA logs, timestamps)</text>
+  <text x="65" y="709" fill="#334155" font-size="10" font-family="Segoe UI, Arial">• config_backups &amp; interface_audit_logs</text>
+
+  <!-- Node 3.2 -->
+  <rect x="365" y="618" width="300" height="115" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <rect x="365" y="618" width="300" height="24" rx="4" fill="#475569"/>
+  <text x="515" y="635" fill="#ffffff" font-size="11.5" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">GNS3 Virtual Network Topology</text>
+  <text x="375" y="658" fill="#334155" font-size="10" font-family="Segoe UI, Arial">• GNS3 Server Controller (HTTP 3080)</text>
+  <text x="375" y="675" fill="#334155" font-size="10" font-family="Segoe UI, Arial">• Dynamips Hypervisor Engine</text>
+  <text x="375" y="692" fill="#334155" font-size="10" font-family="Segoe UI, Arial">• NetFault_Enterprise_Network.gns3p</text>
+  <text x="375" y="709" fill="#334155" font-size="10" font-family="Segoe UI, Arial">• Ethernet Wires, Serial Links, NAT Cloud</text>
+
+  <!-- Hardware 3.3 -->
+  <rect x="695" y="618" width="300" height="115" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <rect x="695" y="618" width="300" height="24" rx="4" fill="#475569"/>
+  <text x="845" y="635" fill="#ffffff" font-size="11.5" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">Live Cisco &amp; VPCS Hardware Nodes</text>
+  <text x="705" y="658" fill="#334155" font-size="10" font-family="Segoe UI, Arial">• SW1: Cisco C3725 NM-16ESW Switch (5002)</text>
+  <text x="705" y="675" fill="#334155" font-size="10" font-family="Segoe UI, Arial">• R1: Cisco C7200 Enterprise Router (5000)</text>
+  <text x="705" y="692" fill="#334155" font-size="10" font-family="Segoe UI, Arial">• PC1 / PC2: Virtual PC Simulator (5004)</text>
+  <text x="705" y="709" fill="#334155" font-size="10" font-family="Segoe UI, Arial">• Live RFC 854 Raw Sockets on Localhost</text>
+</svg>

@@ -7,7 +7,7 @@ and protocol status on Cisco IOS devices. Automatically detects neighbor drops a
 import re
 import logging
 from datetime import datetime
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List
 
 import database
 from cli_manager import cli_manager
@@ -129,11 +129,11 @@ class RoutingMonitor:
             return {"neighbors": [], "routes": []}
 
         # 1. show ip ospf neighbor
-        res_ospf = cli_manager.execute_command(dev_id, "show ip ospf neighbor")
+        res_ospf = cli_manager.execute_command(dev_id, "show ip ospf neighbor", priority="background")
         ospf_neighbors = parse_cisco_ospf_neighbors(res_ospf.get("output", "")) if res_ospf.get("success") else []
 
         # 2. show ip eigrp neighbors
-        res_eigrp = cli_manager.execute_command(dev_id, "show ip eigrp neighbors")
+        res_eigrp = cli_manager.execute_command(dev_id, "show ip eigrp neighbors", priority="background")
         eigrp_neighbors = parse_cisco_eigrp_neighbors(res_eigrp.get("output", "")) if res_eigrp.get("success") else []
 
         all_neighbors = ospf_neighbors + eigrp_neighbors
@@ -172,7 +172,7 @@ class RoutingMonitor:
                     database.resolve_fault_incident(active_inc["id"], recovery_note=f"{n['protocol']} adjacency restored to {n['state']}")
 
         # 3. show ip route
-        res_routes = cli_manager.execute_command(dev_id, "show ip route")
+        res_routes = cli_manager.execute_command(dev_id, "show ip route", priority="background")
         routes = parse_cisco_routing_table(res_routes.get("output", "")) if res_routes.get("success") else []
 
         return {

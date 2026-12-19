@@ -6,7 +6,6 @@ and resolves incidents, and stores historical states.
 """
 
 import re
-import time
 import logging
 from datetime import datetime
 from typing import Dict, Any, List, Optional
@@ -76,6 +75,12 @@ def parse_cisco_interfaces_counters(raw_text: str) -> Dict[str, Dict[str, Any]]:
                 "out_errors": 0,
                 "in_octets": 0,
                 "out_octets": 0,
+                "in_packets": 0,
+                "out_packets": 0,
+                "in_discards": 0,
+                "out_discards": 0,
+                "mtu": 1500,
+                "vlan": re.search(r"vlan(\d+)", current_iface, re.IGNORECASE).group(1) if re.search(r"vlan(\d+)", current_iface, re.IGNORECASE) else "",
                 "duplex": "auto",
                 "speed": "auto",
                 "description": "",
@@ -87,6 +92,11 @@ def parse_cisco_interfaces_counters(raw_text: str) -> Dict[str, Dict[str, Any]]:
             continue
 
         data = results[current_iface]
+
+        # MTU: "MTU 1500 bytes"
+        mtu_match = re.search(r"MTU\s+(\d+)\s+bytes", line_clean, re.IGNORECASE)
+        if mtu_match:
+            data["mtu"] = int(mtu_match.group(1))
 
         # MAC Address: "Hardware is Gt96k FE, address is c201.0e01.0000"
         mac_match = re.search(r"address is ([0-9a-fA-F\.]+)", line_clean)
@@ -107,11 +117,13 @@ def parse_cisco_interfaces_counters(raw_text: str) -> Dict[str, Dict[str, Any]]:
         # In octets & packets: "5 packets input, 1813 bytes"
         in_match = re.search(r"(\d+)\s+packets input,\s+(\d+)\s+bytes", line_clean, re.IGNORECASE)
         if in_match:
+            data["in_packets"] = int(in_match.group(1))
             data["in_octets"] = int(in_match.group(2))
 
         # Out octets & packets: "22 packets output, 2815 bytes"
         out_match = re.search(r"(\d+)\s+packets output,\s+(\d+)\s+bytes", line_clean, re.IGNORECASE)
         if out_match:
+            data["out_packets"] = int(out_match.group(1))
             data["out_octets"] = int(out_match.group(2))
 
         # Input errors: "0 input errors, 0 CRC, 0 frame"
@@ -124,13 +136,23 @@ def parse_cisco_interfaces_counters(raw_text: str) -> Dict[str, Dict[str, Any]]:
         if out_err_match:
             data["out_errors"] = int(out_err_match.group(1))
 
+        # Output drops: "Total output drops: 0"
+        out_drop_match = re.search(r"Total output drops:\s*(\d+)", line_clean, re.IGNORECASE)
+        if out_drop_match:
+            data["out_discards"] = int(out_drop_match.group(1))
+
+        # Input drops: "0 drops" or "size/max/drops/flushes"
+        in_drop_match = re.search(r"\d+/\d+/(\d+)/\d+\s+\(size/max/drops/flushes\)", line_clean, re.IGNORECASE)
+        if in_drop_match:
+            data["in_discards"] = int(in_drop_match.group(1))
+
     return results
 
 class InterfaceMonitor:
     """Core monitor for network interfaces across all active network nodes."""
 
     @staticmethod
-    def poll_device_interfaces(device: Dict[str, Any]) -> List[Dict[str, Any]]:
+    def poll_device_interfaces(device: Dict[str, Any], include_counters: bool = True) -> List[Dict[str, Any]]:
         dev_id = device["id"]
         dev_name = device["name"]
         dev_type = (device.get("device_type") or "").lower()
@@ -144,15 +166,18 @@ class InterfaceMonitor:
         if "cisco" in platform or "ios" in platform or "router" in dev_type or "switch" in dev_type:
             # Genuine Cisco IOS Device
             # 1. show ip interface brief
-            res_brief = cli_manager.execute_command(dev_id, "show ip interface brief")
+            res_brief = cli_manager.execute_command(dev_id, "show ip interface brief", priority="background")
             if res_brief.get("success") and res_brief.get("output"):
                 interfaces = parse_cisco_ip_int_brief(res_brief["output"])
 
-            # 2. show interfaces (to get errors, counters, speed, duplex)
-            # Only poll if we have interfaces
-            if interfaces:
+            # 2. Filtered interface counters (avoids 23KB+ full dump stalls on 19-port switches)
+            if interfaces and include_counters:
                 try:
-                    res_counters = cli_manager.execute_command(dev_id, "show interfaces")
+                    res_counters = cli_manager.execute_command(
+                        dev_id,
+                        "show interfaces | include line|MTU|duplex|packets|errors|queue|Desc|Hardware",
+                        priority="background"
+                    )
                     if res_counters.get("success") and res_counters.get("output"):
                         detailed = parse_cisco_interfaces_counters(res_counters["output"])
                         for iface in interfaces:
@@ -169,26 +194,37 @@ class InterfaceMonitor:
                     logger.debug(f"Counter parse note for {dev_name}: {e}")
 
         elif "pc" in dev_type or "vpcs" in platform:
-            # VPCS Node
+            # VPCS Node (VPCS does not report physical duplex/speed/byte counters)
             is_up = (dev_status == "online" and power_state != "stopped")
             interfaces.append({
                 "interface_name": "Ethernet0",
                 "ip_address": device.get("ip_address", ""),
-                "mac_address": "00:50:79:66:68:0" + str(dev_id % 10),
+                "mac_address": "",
                 "admin_status": "up" if is_up else "down",
                 "oper_status": "up" if is_up else "down",
                 "description": f"VPCS Virtual Host {dev_name}",
-                "speed": "100Mbps",
-                "duplex": "full",
+                "speed": "auto",
+                "duplex": "auto",
                 "in_errors": 0,
                 "out_errors": 0,
-                "in_octets": 1024 if is_up else 0,
-                "out_octets": 1024 if is_up else 0
+                "in_octets": 0,
+                "out_octets": 0
             })
 
         # Process each interface, update database, and handle transitions/incidents
         updated_records = []
         for iface in interfaces:
+            in_oct = iface.get("in_octets", 0)
+            out_oct = iface.get("out_octets", 0)
+            in_pkts = iface.get("in_packets", 0)
+            out_pkts = iface.get("out_packets", 0)
+            in_err = iface.get("in_errors", 0)
+            out_err = iface.get("out_errors", 0)
+            in_disc = iface.get("in_discards", 0)
+            out_disc = iface.get("out_discards", 0)
+            mtu_val = iface.get("mtu", 1500)
+            vlan_val = iface.get("vlan", "")
+
             res = database.upsert_device_interface(
                 device_id=dev_id,
                 interface_name=iface["interface_name"],
@@ -199,11 +235,39 @@ class InterfaceMonitor:
                 description=iface.get("description", ""),
                 speed=iface.get("speed", "auto"),
                 duplex=iface.get("duplex", "auto"),
-                in_octets=iface.get("in_octets", 0),
-                out_octets=iface.get("out_octets", 0),
-                in_errors=iface.get("in_errors", 0),
-                out_errors=iface.get("out_errors", 0)
+                in_octets=in_oct,
+                out_octets=out_oct,
+                in_errors=in_err,
+                out_errors=out_err,
+                vlan=vlan_val,
+                mtu=mtu_val,
+                in_packets=in_pkts,
+                out_packets=out_pkts,
+                in_discards=in_disc,
+                out_discards=out_disc
             )
+
+            # Record periodic traffic metric sample for charting
+            try:
+                # Calculate simple rate based on octets
+                in_rate = round(in_oct * 8.0 / 1024.0 / 300.0, 2) if in_oct > 0 else 0.0
+                out_rate = round(out_oct * 8.0 / 1024.0 / 300.0, 2) if out_oct > 0 else 0.0
+                database.record_interface_traffic_metric(
+                    device_id=dev_id,
+                    interface_name=iface["interface_name"],
+                    in_octets=in_oct,
+                    out_octets=out_oct,
+                    in_packets=in_pkts,
+                    out_packets=out_pkts,
+                    in_errors=in_err,
+                    out_errors=out_err,
+                    in_discards=in_disc,
+                    out_discards=out_disc,
+                    in_rate_kbps=in_rate,
+                    out_rate_kbps=out_rate
+                )
+            except Exception as e:
+                logger.debug(f"Metric record note: {e}")
 
             # Check for transition
             if res["status_changed"]:
@@ -220,6 +284,25 @@ class InterfaceMonitor:
                     admin_status=curr_admin,
                     details=details_str
                 )
+
+                # Check for flapping (multiple transitions)
+                try:
+                    recent_hist = database.get_interface_history(dev_id, limit=8)
+                    recent_iface_trans = [h for h in recent_hist if h.get("interface_name") == iface["interface_name"]]
+                    if len(recent_iface_trans) >= 4:
+                        flap_desc = f"Interface {iface['interface_name']} on {dev_name} is flapping ({len(recent_iface_trans)} transitions recently)."
+                        active_flap = database.get_active_incident(dev_id, "Interface Flapping")
+                        if not active_flap:
+                            database.create_fault_incident(
+                                device_id=dev_id,
+                                device_name=dev_name,
+                                ip_address=device.get("ip_address", ""),
+                                fault_type="Interface Flapping",
+                                severity="Warning",
+                                description=flap_desc
+                            )
+                except Exception as e:
+                    logger.debug(f"Flap check note: {e}")
 
                 # Incident management:
                 # If transitioned to DOWN or ADMINISTRATIVELY DOWN
@@ -252,7 +335,7 @@ class InterfaceMonitor:
         return updated_records
 
     @classmethod
-    def poll_all_interfaces(cls) -> Dict[str, Any]:
+    def poll_all_interfaces(cls, include_counters: bool = True) -> Dict[str, Any]:
         """Poll all active devices across the network and refresh interface states."""
         devices = database.get_all_devices()
         total_interfaces = 0
@@ -262,7 +345,7 @@ class InterfaceMonitor:
             if not dev.get("is_monitored", 1):
                 continue
             try:
-                ifaces = cls.poll_device_interfaces(dev)
+                ifaces = cls.poll_device_interfaces(dev, include_counters=include_counters)
                 total_interfaces += len(ifaces)
                 device_results[dev["name"]] = ifaces
             except Exception as e:

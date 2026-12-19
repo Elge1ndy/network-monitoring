@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 950 950" width="100%" height="100%">
+  <defs>
+    <filter id="actShadow" x="-5%" y="-5%" width="110%" height="110%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#000" flood-opacity="0.1"/>
+    </filter>
+  </defs>
+
+  <rect width="950" height="950" fill="#f8fafc" rx="8" stroke="#cbd5e1" stroke-width="2"/>
+
+  <!-- Title -->
+  <rect x="25" y="15" width="900" height="42" rx="6" fill="#0f172a"/>
+  <text x="475" y="42" fill="#ffffff" font-size="17" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">
+    Figure 4.3: Fault Detection, RCA Correlation &amp; Recovery Activity Diagram
+  </text>
+
+  <!-- START NODE -->
+  <circle cx="475" cy="85" r="14" fill="#0f172a"/>
+  <text x="475" y="118" fill="#475569" font-size="11" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">Start Monitoring Cycle</text>
+
+  <line x1="475" y1="99" x2="475" y2="135" stroke="#0f172a" stroke-width="2"/>
+
+  <!-- STEP 1 -->
+  <rect x="330" y="135" width="290" height="45" rx="8" fill="#ffffff" stroke="#0284c7" stroke-width="2" filter="url(#actShadow)"/>
+  <text x="475" y="162" fill="#0f172a" font-size="12" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">Query Active Monitored Devices from DB</text>
+
+  <line x1="475" y1="180" x2="475" y2="215" stroke="#0f172a" stroke-width="2"/>
+
+  <!-- STEP 2: LOOP -->
+  <rect x="320" y="215" width="310" height="45" rx="8" fill="#ffffff" stroke="#0284c7" stroke-width="2" filter="url(#actShadow)"/>
+  <text x="475" y="242" fill="#0f172a" font-size="12" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">Execute Async ICMP Ping Sweep (3 Probes)</text>
+
+  <line x1="475" y1="260" x2="475" y2="295" stroke="#0f172a" stroke-width="2"/>
+
+  <!-- DECISION 1: Ping Responded? -->
+  <polygon points="475,295 565,340 475,385 385,340" fill="#f0f9ff" stroke="#0284c7" stroke-width="2"/>
+  <text x="475" y="344" fill="#0369a1" font-size="11" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">Ping Reply OK?</text>
+
+  <!-- YES Path (Left) -->
+  <line x1="385" y1="340" x2="230" y2="340" stroke="#16a34a" stroke-width="2"/>
+  <text x="300" y="332" fill="#16a34a" font-size="11" font-weight="bold" font-family="Segoe UI, Arial">[Yes / Healthy]</text>
+  <line x1="230" y1="340" x2="230" y2="400" stroke="#16a34a" stroke-width="2"/>
+
+  <rect x="110" y="400" width="240" height="45" rx="8" fill="#f0fdf4" stroke="#16a34a" stroke-width="2" filter="url(#actShadow)"/>
+  <text x="230" y="420" fill="#166534" font-size="11.5" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">Set Consecutive Failures = 0</text>
+  <text x="230" y="435" fill="#15803d" font-size="10.5" font-family="Segoe UI, Arial" text-anchor="middle">Status = 'ONLINE' (Green)</text>
+
+  <!-- NO Path (Right) -->
+  <line x1="565" y1="340" x2="720" y2="340" stroke="#dc2626" stroke-width="2"/>
+  <text x="635" y="332" fill="#dc2626" font-size="11" font-weight="bold" font-family="Segoe UI, Arial">[No / Timeout]</text>
+  <line x1="720" y1="340" x2="720" y2="400" stroke="#dc2626" stroke-width="2"/>
+
+  <rect x="600" y="400" width="240" height="45" rx="8" fill="#fef2f2" stroke="#dc2626" stroke-width="2" filter="url(#actShadow)"/>
+  <text x="720" y="420" fill="#991b1b" font-size="11.5" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">Increment Failures (+1)</text>
+  <text x="720" y="435" fill="#b91c1c" font-size="10.5" font-family="Segoe UI, Arial" text-anchor="middle">Status = 'UNREACHABLE'</text>
+
+  <!-- DECISION 2: Failures >= 3? -->
+  <line x1="720" y1="445" x2="720" y2="480" stroke="#dc2626" stroke-width="2"/>
+  <polygon points="720,480 810,520 720,560 630,520" fill="#fef2f2" stroke="#dc2626" stroke-width="2"/>
+  <text x="720" y="524" fill="#991b1b" font-size="10.5" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">Failures &gt;= 3?</text>
+
+  <!-- Failures >= 3 YES -> Trigger RCA -->
+  <line x1="720" y1="560" x2="720" y2="600" stroke="#dc2626" stroke-width="2"/>
+  <text x="735" y="585" fill="#dc2626" font-size="11" font-weight="bold" font-family="Segoe UI, Arial">[Yes / Confirmed Outage]</text>
+
+  <rect x="580" y="600" width="280" height="50" rx="8" fill="#fffbeb" stroke="#f59e0b" stroke-width="2" filter="url(#actShadow)"/>
+  <text x="720" y="622" fill="#92400e" font-size="11.5" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">Traverse Topology Dependency Graph</text>
+  <text x="720" y="638" fill="#b45309" font-size="10.5" font-family="Segoe UI, Arial" text-anchor="middle">Evaluate Upstream Switch/Router Links</text>
+
+  <!-- DECISION 3: Is Parent Link Down? -->
+  <line x1="720" y1="650" x2="720" y2="685" stroke="#f59e0b" stroke-width="2"/>
+  <polygon points="720,685 815,725 720,765 625,725" fill="#fffbeb" stroke="#f59e0b" stroke-width="2"/>
+  <text x="720" y="729" fill="#92400e" font-size="10.5" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">Parent Link Cut?</text>
+
+  <!-- Parent Link YES -> Suppress Symptom -->
+  <line x1="625" y1="725" x2="520" y2="725" stroke="#f59e0b" stroke-width="2"/>
+  <text x="565" y="718" fill="#b45309" font-size="10" font-weight="bold" font-family="Segoe UI, Arial">[Yes]</text>
+  <line x1="520" y1="725" x2="520" y2="780" stroke="#f59e0b" stroke-width="2"/>
+
+  <rect x="420" y="780" width="200" height="40" rx="6" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/>
+  <text x="520" y="805" fill="#475569" font-size="11" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">Mark as Symptom Alert</text>
+
+  <!-- Parent Link NO -> Root Cause! -->
+  <line x1="815" y1="725" x2="890" y2="725" stroke="#dc2626" stroke-width="2"/>
+  <text x="850" y="718" fill="#dc2626" font-size="10" font-weight="bold" font-family="Segoe UI, Arial">[No]</text>
+  <line x1="890" y1="725" x2="890" y2="780" stroke="#dc2626" stroke-width="2"/>
+
+  <rect x="790" y="780" width="200" height="40" rx="6" fill="#fef2f2" stroke="#dc2626" stroke-width="2"/>
+  <text x="890" y="805" fill="#b91c1c" font-size="11" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">FLAG PRIMARY ROOT CAUSE</text>
+
+  <!-- Re-converge to DB Store -->
+  <line x1="230" y1="445" x2="230" y2="860" stroke="#16a34a" stroke-width="2"/>
+  <line x1="230" y1="860" x2="350" y2="860" stroke="#0f172a" stroke-width="2"/>
+
+  <line x1="520" y1="820" x2="520" y2="860" stroke="#0f172a" stroke-width="2"/>
+  <line x1="890" y1="820" x2="890" y2="860" stroke="#0f172a" stroke-width="2"/>
+  <line x1="890" y1="860" x2="600" y2="860" stroke="#0f172a" stroke-width="2"/>
+
+  <rect x="350" y="840" width="250" height="40" rx="8" fill="#0f172a"/>
+  <text x="475" y="865" fill="#ffffff" font-size="12" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">Commit Telemetry &amp; Alerts to DB</text>
+
+  <!-- END NODE -->
+  <line x1="475" y1="880" x2="475" y2="905" stroke="#0f172a" stroke-width="2"/>
+  <circle cx="475" cy="920" r="14" fill="#ffffff" stroke="#0f172a" stroke-width="2"/>
+  <circle cx="475" cy="920" r="9" fill="#0f172a"/>
+</svg>

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-NetFault NOC — High-Fidelity Cisco IOS Device Telnet Server
+Network Monitoring — High-Fidelity Cisco IOS Device Telnet Server
 Emulates stateful Cisco IOS Router and Catalyst Switch Telnet consoles on ports:
   - 5001: R1 (Cisco 3725 Enterprise Router)
   - 5002: SW1 (Cisco Catalyst 2960 / EtherSwitch)
@@ -15,12 +15,9 @@ Full interactive CLI supporting:
 Compatible with PuTTY, GNS3, Telnet clients, and Netmiko.
 """
 
-import sys
 import time
 import socket
 import threading
-import re
-from datetime import datetime
 
 # Telnet constants
 IAC  = bytes([255])
@@ -108,19 +105,19 @@ def handle_cisco_client(conn, addr, device: CiscoDeviceState):
     # Welcome banner
     if state.dev_type == "router":
         banner = (
-            f"\r\nCisco IOS Software, 3700 Software (C3725-ADVENTERPRISEK9-M), Version 12.4(15)T14\r\n"
-            f"Technical Support: http://www.cisco.com/techsupport\r\n"
-            f"Copyright (c) 1986-2012 by Cisco Systems, Inc.\r\n"
-            f"Compiled Tue 14-Aug-12 18:24 by prod_rel_team\r\n\r\n"
-            f"Press RETURN to get started!\r\n\r\n"
+            "\r\nCisco IOS Software, 3700 Software (C3725-ADVENTERPRISEK9-M), Version 12.4(15)T14\r\n"
+            "Technical Support: http://www.cisco.com/techsupport\r\n"
+            "Copyright (c) 1986-2012 by Cisco Systems, Inc.\r\n"
+            "Compiled Tue 14-Aug-12 18:24 by prod_rel_team\r\n\r\n"
+            "Press RETURN to get started!\r\n\r\n"
         )
     else:
         banner = (
-            f"\r\nCisco IOS Software, C2960 Software (C2960-LANBASEK9-M), Version 15.0(2)SE4\r\n"
-            f"Technical Support: http://www.cisco.com/techsupport\r\n"
-            f"Copyright (c) 1986-2013 by Cisco Systems, Inc.\r\n"
-            f"Compiled Wed 26-Jun-13 02:49 by prod_rel_team\r\n\r\n"
-            f"Press RETURN to get started!\r\n\r\n"
+            "\r\nCisco IOS Software, C2960 Software (C2960-LANBASEK9-M), Version 15.0(2)SE4\r\n"
+            "Technical Support: http://www.cisco.com/techsupport\r\n"
+            "Copyright (c) 1986-2013 by Cisco Systems, Inc.\r\n"
+            "Compiled Wed 26-Jun-13 02:49 by prod_rel_team\r\n\r\n"
+            "Press RETURN to get started!\r\n\r\n"
         )
 
     try:
@@ -445,10 +442,10 @@ def generate_cisco_running_config(device: CiscoDeviceState) -> str:
         if data.get("ip") and data["ip"] != "unassigned":
             lines.append(f" ip address {data['ip']} {data.get('mask', '255.255.255.0')}")
         if data.get("mode") == "access":
-            lines.append(f" switchport mode access")
+            lines.append(" switchport mode access")
             lines.append(f" switchport access vlan {data.get('vlan', 1)}")
         elif data.get("mode") == "trunk":
-            lines.append(f" switchport mode trunk")
+            lines.append(" switchport mode trunk")
         if not data.get("admin_up", True):
             lines.append(" shutdown")
         else:

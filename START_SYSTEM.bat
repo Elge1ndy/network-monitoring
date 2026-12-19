@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-title NetFault NOC - Master Controller
+title Network Monitoring - Master Controller
 
 python --version >nul 2>&1
 if %errorlevel% neq 0 (

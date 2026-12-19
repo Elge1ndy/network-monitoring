@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 620" width="100%" height="100%">
+  <defs>
+    <linearGradient id="dfdGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#0284c7"/>
+      <stop offset="100%" stop-color="#0369a1"/>
+    </linearGradient>
+    <filter id="dfdShadow" x="-5%" y="-5%" width="110%" height="110%">
+      <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#000" flood-opacity="0.1"/>
+    </filter>
+  </defs>
+
+  <rect width="1000" height="620" fill="#f8fafc" rx="8" stroke="#cbd5e1" stroke-width="2"/>
+
+  <!-- Title -->
+  <rect x="25" y="15" width="950" height="42" rx="6" fill="#0f172a"/>
+  <text x="500" y="42" fill="#ffffff" font-size="17" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">
+    Figure 3.1: NetFault NOC Data Flow Diagram Level 0 (Context Diagram)
+  </text>
+
+  <!-- CENTRAL PROCESS 0.0 -->
+  <circle cx="500" cy="330" r="115" fill="#ffffff" stroke="#0284c7" stroke-width="3" filter="url(#dfdShadow)"/>
+  <circle cx="500" cy="330" r="105" fill="#f0f9ff" stroke="#bae6fd" stroke-width="1.5"/>
+  <text x="500" y="295" fill="#0284c7" font-size="14" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">0.0</text>
+  <text x="500" y="325" fill="#0f172a" font-size="16" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">NetFault NOC</text>
+  <text x="500" y="348" fill="#0369a1" font-size="14" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">Central Controller</text>
+  <text x="500" y="375" fill="#64748b" font-size="10.5" font-family="Segoe UI, Arial" text-anchor="middle">(FastAPI Engine Core)</text>
+
+  <!-- ENTITY 1: Network Engineer / Operator (Top Left) -->
+  <g transform="translate(60, 90)">
+    <rect x="0" y="0" width="220" height="90" rx="6" fill="#ffffff" stroke="#0f172a" stroke-width="2" filter="url(#dfdShadow)"/>
+    <rect x="0" y="0" width="220" height="24" rx="4" fill="#0f172a"/>
+    <text x="110" y="17" fill="#ffffff" font-size="11" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">EXTERNAL ENTITY</text>
+    <text x="110" y="52" fill="#0f172a" font-size="13" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">NOC Operator /</text>
+    <text x="110" y="72" fill="#0369a1" font-size="12" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">Network Administrator</text>
+  </g>
+
+  <!-- ENTITY 2: GNS3 Server Simulation (Top Right) -->
+  <g transform="translate(720, 90)">
+    <rect x="0" y="0" width="220" height="90" rx="6" fill="#ffffff" stroke="#0f172a" stroke-width="2" filter="url(#dfdShadow)"/>
+    <rect x="0" y="0" width="220" height="24" rx="4" fill="#0f172a"/>
+    <text x="110" y="17" fill="#ffffff" font-size="11" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">EXTERNAL ENTITY</text>
+    <text x="110" y="52" fill="#0f172a" font-size="13" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">GNS3 Server Engine</text>
+    <text x="110" y="72" fill="#0369a1" font-size="12" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">REST Controller (3080)</text>
+  </g>
+
+  <!-- ENTITY 3: Network Devices / Cisco IOS (Bottom Right) -->
+  <g transform="translate(720, 480)">
+    <rect x="0" y="0" width="220" height="90" rx="6" fill="#ffffff" stroke="#0f172a" stroke-width="2" filter="url(#dfdShadow)"/>
+    <rect x="0" y="0" width="220" height="24" rx="4" fill="#0f172a"/>
+    <text x="110" y="17" fill="#ffffff" font-size="11" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">EXTERNAL ENTITY</text>
+    <text x="110" y="52" fill="#0f172a" font-size="13" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">Virtual &amp; Physical</text>
+    <text x="110" y="72" fill="#0369a1" font-size="12" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">Cisco IOS Nodes</text>
+  </g>
+
+  <!-- DATA STORE: SQLite Database (Bottom Left) -->
+  <g transform="translate(60, 480)">
+    <line x1="0" y1="0" x2="220" y2="0" stroke="#0284c7" stroke-width="2.5"/>
+    <line x1="0" y1="80" x2="220" y2="80" stroke="#0284c7" stroke-width="2.5"/>
+    <rect x="0" y="2" width="220" height="76" fill="#f0f9ff"/>
+    <text x="25" y="32" fill="#0284c7" font-size="12" font-weight="bold" font-family="Segoe UI, Arial">D1</text>
+    <text x="115" y="32" fill="#0f172a" font-size="13" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">SQLite3 Relational DB</text>
+    <text x="115" y="58" fill="#64748b" font-size="10.5" font-family="Segoe UI, Arial" text-anchor="middle">Telemetry, Nodes, Links &amp; RCA</text>
+  </g>
+
+  <!-- FLOW ARROWS -->
+  <!-- 1. Operator -> System (Commands) -->
+  <path d="M 280 145 C 380 170, 400 230, 420 260" fill="none" stroke="#0284c7" stroke-width="2"/>
+  <polygon points="420,260 412,252 422,250" fill="#0284c7"/>
+  <text x="350" y="195" fill="#0369a1" font-size="10" font-weight="bold">Studio Form Inputs &amp; CLI Commands</text>
+
+  <!-- 2. System -> Operator (Alerts & Metrics) -->
+  <path d="M 405 285 C 360 250, 310 200, 280 175" fill="none" stroke="#16a34a" stroke-width="2"/>
+  <polygon points="280,175 288,181 282,187" fill="#16a34a"/>
+  <text x="270" y="250" fill="#15803d" font-size="10" font-weight="bold">Real-time Topology &amp; RCA Alerts</text>
+
+  <!-- 3. System -> GNS3 Server (Sync request) -->
+  <path d="M 590 260 C 620 220, 660 175, 720 150" fill="none" stroke="#0284c7" stroke-width="2"/>
+  <polygon points="720,150 710,150 715,158" fill="#0284c7"/>
+  <text x="640" y="195" fill="#0369a1" font-size="10" font-weight="bold">Node Control &amp; Sync Trigger</text>
+
+  <!-- 4. GNS3 Server -> System (Topology JSON) -->
+  <path d="M 720 125 C 650 160, 620 200, 580 235" fill="none" stroke="#16a34a" stroke-width="2"/>
+  <polygon points="580,235 588,230 584,223" fill="#16a34a"/>
+  <text x="635" y="145" fill="#15803d" font-size="10" font-weight="bold">Topology Coordinates &amp; Nodes JSON</text>
+
+  <!-- 5. System -> Devices (Pings & CLI) -->
+  <path d="M 590 390 C 640 430, 670 480, 720 515" fill="none" stroke="#0284c7" stroke-width="2"/>
+  <polygon points="720,515 711,514 716,506" fill="#0284c7"/>
+  <text x="645" y="445" fill="#0369a1" font-size="10" font-weight="bold">ICMP Pings &amp; Telnet Sockets</text>
+
+  <!-- 6. Devices -> System (Echo Replies) -->
+  <path d="M 720 540 C 660 520, 610 470, 575 425" fill="none" stroke="#16a34a" stroke-width="2"/>
+  <polygon points="575,425 578,434 585,429" fill="#16a34a"/>
+  <text x="650" y="510" fill="#15803d" font-size="10" font-weight="bold">ICMP Replies &amp; CLI Outputs</text>
+
+  <!-- 7. System <-> DB -->
+  <path d="M 420 395 C 360 440, 310 480, 280 505" fill="none" stroke="#334155" stroke-width="2"/>
+  <polygon points="280,505 289,503 285,496" fill="#334155"/>
+  <text x="290" y="440" fill="#334155" font-size="10" font-weight="bold">Persist Telemetry &amp; Backups</text>
+
+  <path d="M 280 525 C 330 500, 380 470, 405 425" fill="none" stroke="#334155" stroke-width="2"/>
+  <polygon points="405,425 397,429 403,435" fill="#334155"/>
+  <text x="315" y="525" fill="#334155" font-size="10" font-weight="bold">Read Historical Logs &amp; Links</text>
+</svg>

@@ -1,5 +1,5 @@
 """
-Diagnostics Engine for Network Fault Detection System
+Diagnostics Engine for Network Monitoring
 Provides secure, real general network diagnostics:
 - Ping target IP/hostname
 - Traceroute
@@ -8,13 +8,12 @@ Provides secure, real general network diagnostics:
 - Comprehensive device health check
 """
 
-import os
 import re
 import time
 import socket
 import subprocess
 from datetime import datetime
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any
 
 import database
 from gns3_client import GNS3Client
@@ -151,8 +150,6 @@ def run_traceroute_diagnostic(target: str, max_hops: int = 15) -> Dict[str, Any]
                     "target": hop_ip,
                     "details": line_str
                 })
-
-        success = len(hops) > 0 and "trace complete" in raw_output.lower() or any(h.get("target") == target_clean for h in hops)
 
         return {
             "target": target_clean,
@@ -392,7 +389,6 @@ def run_device_health_check(device_id: int) -> Dict[str, Any]:
 
     # Determine overall status honestly
     is_ping_ok = ping_res.get("success", False)
-    is_console_ok = console_check.get("success", False) if console_check else False
     gns3_power = gns3_info.get("status")
 
     if not is_ping_ok:

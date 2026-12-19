@@ -17,10 +17,9 @@ if current_dir not in sys.path:
     sys.path.insert(0, current_dir)
 
 from gns3_client import GNS3Client
-import database
 
-PROJECT_NAME = "NetFault_Enterprise_Network"
-PROJECT_ID = "b5aefe51-b753-4e6b-afc7-d0507270e8b3"
+PROJECT_NAME = "New_Lab_2R2S1FW6PC"
+PROJECT_ID = "f2b7c9a1-4d55-4c8e-9f10-2a6b7c8d9e01"
 
 
 def check_port_listening(host: str, port: int, timeout: float = 1.0) -> bool:
@@ -116,8 +115,8 @@ def ensure_gns3_gui_configured():
     controller["host"] = "127.0.0.1"
     controller["port"] = 3080
     controller["protocol"] = "http"
-    controller["username"] = "admin"
-    controller["password"] = "admin"
+    controller["username"] = os.environ.get("GNS3_USERNAME", "admin")
+    controller["password"] = os.environ.get("GNS3_PASSWORD", "admin")
     controller["remote"] = False
     controller["auto_start"] = False
     if os.path.exists(ubridge_path):
@@ -130,6 +129,9 @@ def ensure_gns3_gui_configured():
     dyn_sec = data.setdefault("Dynamips", {})
     if os.path.exists(dynamips_path):
         dyn_sec["dynamips_path"] = dynamips_path
+    dyn_sec["ghost_ios_support"] = False
+    dyn_sec["mmap_support"] = False
+    dyn_sec["sparse_memory_support"] = False
 
     main_sec = data.setdefault("MainWindow", {})
     main_sec["hide_setup_wizard"] = True
@@ -161,13 +163,21 @@ def wait_for_gns3_server(max_wait_seconds: int = 20) -> bool:
 
 def link_gns3_and_open_project():
     """Authenticate and open project in GNS3 server."""
-    client = GNS3Client(base_url="http://127.0.0.1:3080", username="admin", password="admin")
+    gns3_u = os.environ.get("GNS3_USERNAME", "admin")
+    gns3_p = os.environ.get("GNS3_PASSWORD", "admin")
+    client = GNS3Client(base_url="http://127.0.0.1:3080", username=gns3_u, password=gns3_p)
     conn_info = client.test_connection()
     if not conn_info.get("connected"):
         print(f"[BOOTSTRAP] Warning: GNS3 Server test connection failed: {conn_info.get('message')}")
         return False
 
     print(f"[BOOTSTRAP] Connected to GNS3: {conn_info.get('message')}")
+
+    # Ensure database selected project points to New_Lab_2R2S1FW6PC
+    try:
+        database.update_settings({"gns3_selected_project_id": PROJECT_ID})
+    except Exception:
+        pass
 
     # Ensure project is opened
     opened = client.open_project(PROJECT_ID)

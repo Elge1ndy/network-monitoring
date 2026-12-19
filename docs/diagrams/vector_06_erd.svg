@@ -1,0 +1,126 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 700" width="100%" height="100%">
+  <rect width="1000" height="700" fill="#f8fafc" rx="8" stroke="#cbd5e1" stroke-width="2"/>
+
+  <!-- Title -->
+  <rect x="25" y="15" width="950" height="42" rx="6" fill="#0f172a"/>
+  <text x="500" y="42" fill="#ffffff" font-size="17" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">
+    Figure 4.6: Database Relational Schema (ERD) &amp; Cardinality Relationships
+  </text>
+
+  <!-- TABLE 1: DEVICES (Central Table) -->
+  <g transform="translate(370, 80)">
+    <rect x="0" y="0" width="260" height="230" rx="6" fill="#ffffff" stroke="#1e293b" stroke-width="2"/>
+    <rect x="0" y="0" width="260" height="26" rx="5" fill="#1e293b"/>
+    <text x="130" y="18" fill="#ffffff" font-size="12" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">DEVICES</text>
+    <text x="10" y="45" fill="#0284c7" font-size="10" font-weight="bold" font-family="Consolas, monospace">PK  id : INTEGER</text>
+    <text x="10" y="65" fill="#0f172a" font-size="10" font-family="Consolas, monospace">    name : VARCHAR(64)</text>
+    <text x="10" y="85" fill="#0f172a" font-size="10" font-family="Consolas, monospace">    ip_address : VARCHAR(45)</text>
+    <text x="10" y="105" fill="#0f172a" font-size="10" font-family="Consolas, monospace">    device_type : VARCHAR(32)</text>
+    <text x="10" y="125" fill="#0f172a" font-size="10" font-family="Consolas, monospace">    gns3_node_id : VARCHAR(64)</text>
+    <text x="10" y="145" fill="#0f172a" font-size="10" font-family="Consolas, monospace">    gns3_project_id : VARCHAR(64)</text>
+    <text x="10" y="165" fill="#0f172a" font-size="10" font-family="Consolas, monospace">    power_state : VARCHAR(16)</text>
+    <text x="10" y="185" fill="#0f172a" font-size="10" font-family="Consolas, monospace">    status : VARCHAR(16)</text>
+    <text x="10" y="205" fill="#0f172a" font-size="10" font-family="Consolas, monospace">    last_check_time : DATETIME</text>
+    <text x="10" y="222" fill="#0f172a" font-size="10" font-family="Consolas, monospace">    is_monitored : INTEGER</text>
+  </g>
+
+  <!-- TABLE 2: INTERFACES (Left) -->
+  <g transform="translate(40, 100)">
+    <rect x="0" y="0" width="250" height="190" rx="6" fill="#ffffff" stroke="#0284c7" stroke-width="2"/>
+    <rect x="0" y="0" width="250" height="26" rx="5" fill="#0284c7"/>
+    <text x="125" y="18" fill="#ffffff" font-size="12" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">INTERFACES</text>
+    <text x="10" y="45" fill="#0284c7" font-size="10" font-weight="bold" font-family="Consolas, monospace">PK  id : INTEGER</text>
+    <text x="10" y="65" fill="#dc2626" font-size="10" font-weight="bold" font-family="Consolas, monospace">FK  device_id : INTEGER</text>
+    <text x="10" y="85" fill="#0f172a" font-size="10" font-family="Consolas, monospace">    name : VARCHAR(64)</text>
+    <text x="10" y="105" fill="#0f172a" font-size="10" font-family="Consolas, monospace">    ip_address : VARCHAR(45)</text>
+    <text x="10" y="125" fill="#0f172a" font-size="10" font-family="Consolas, monospace">    mac_address : VARCHAR(32)</text>
+    <text x="10" y="145" fill="#0f172a" font-size="10" font-family="Consolas, monospace">    admin_status : VARCHAR(16)</text>
+    <text x="10" y="165" fill="#0f172a" font-size="10" font-family="Consolas, monospace">    oper_status : VARCHAR(16)</text>
+    <text x="10" y="182" fill="#0f172a" font-size="10" font-family="Consolas, monospace">    vlan_id : INTEGER</text>
+  </g>
+
+  <!-- TABLE 3: TOPOLOGY_LINKS (Right) -->
+  <g transform="translate(710, 100)">
+    <rect x="0" y="0" width="250" height="190" rx="6" fill="#ffffff" stroke="#10b981" stroke-width="2"/>
+    <rect x="0" y="0" width="250" height="26" rx="5" fill="#10b981"/>
+    <text x="125" y="18" fill="#ffffff" font-size="12" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">TOPOLOGY_LINKS</text>
+    <text x="10" y="45" fill="#0284c7" font-size="10" font-weight="bold" font-family="Consolas, monospace">PK  id : INTEGER</text>
+    <text x="10" y="65" fill="#dc2626" font-size="10" font-weight="bold" font-family="Consolas, monospace">FK  source_device_id : INT</text>
+    <text x="10" y="85" fill="#dc2626" font-size="10" font-weight="bold" font-family="Consolas, monospace">FK  target_device_id : INT</text>
+    <text x="10" y="105" fill="#0f172a" font-size="10" font-family="Consolas, monospace">    source_port_label : VARCHAR</text>
+    <text x="10" y="125" fill="#0f172a" font-size="10" font-family="Consolas, monospace">    target_port_label : VARCHAR</text>
+    <text x="10" y="145" fill="#0f172a" font-size="10" font-family="Consolas, monospace">    health_status : VARCHAR</text>
+    <text x="10" y="165" fill="#0f172a" font-size="10" font-family="Consolas, monospace">    failure_reason : VARCHAR</text>
+    <text x="10" y="182" fill="#0f172a" font-size="10" font-family="Consolas, monospace">    gns3_link_id : VARCHAR(64)</text>
+  </g>
+
+  <!-- TABLE 4: FAULT_INCIDENTS (Bottom Left) -->
+  <g transform="translate(40, 420)">
+    <rect x="0" y="0" width="260" height="190" rx="6" fill="#ffffff" stroke="#ef4444" stroke-width="2"/>
+    <rect x="0" y="0" width="260" height="26" rx="5" fill="#ef4444"/>
+    <text x="130" y="18" fill="#ffffff" font-size="12" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">FAULT_INCIDENTS</text>
+    <text x="10" y="45" fill="#0284c7" font-size="10" font-weight="bold" font-family="Consolas, monospace">PK  id : INTEGER</text>
+    <text x="10" y="65" fill="#dc2626" font-size="10" font-weight="bold" font-family="Consolas, monospace">FK  device_id : INTEGER</text>
+    <text x="10" y="85" fill="#0f172a" font-size="10" font-family="Consolas, monospace">    component : VARCHAR(64)</text>
+    <text x="10" y="105" fill="#0f172a" font-size="10" font-family="Consolas, monospace">    fault_type : VARCHAR(64)</text>
+    <text x="10" y="125" fill="#0f172a" font-size="10" font-family="Consolas, monospace">    severity : VARCHAR(16)</text>
+    <text x="10" y="145" fill="#0f172a" font-size="10" font-family="Consolas, monospace">    is_root_cause : INTEGER</text>
+    <text x="10" y="165" fill="#0f172a" font-size="10" font-family="Consolas, monospace">    status : VARCHAR(16)</text>
+    <text x="10" y="182" fill="#0f172a" font-size="10" font-family="Consolas, monospace">    created_at : DATETIME</text>
+  </g>
+
+  <!-- TABLE 5: CONFIG_BACKUPS (Bottom Center) -->
+  <g transform="translate(370, 420)">
+    <rect x="0" y="0" width="260" height="170" rx="6" fill="#ffffff" stroke="#8b5cf6" stroke-width="2"/>
+    <rect x="0" y="0" width="260" height="26" rx="5" fill="#8b5cf6"/>
+    <text x="130" y="18" fill="#ffffff" font-size="12" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">CONFIG_BACKUPS</text>
+    <text x="10" y="45" fill="#0284c7" font-size="10" font-weight="bold" font-family="Consolas, monospace">PK  id : INTEGER</text>
+    <text x="10" y="65" fill="#dc2626" font-size="10" font-weight="bold" font-family="Consolas, monospace">FK  device_id : INTEGER</text>
+    <text x="10" y="85" fill="#0f172a" font-size="10" font-family="Consolas, monospace">    backup_text : TEXT</text>
+    <text x="10" y="105" fill="#0f172a" font-size="10" font-family="Consolas, monospace">    backup_type : VARCHAR(16)</text>
+    <text x="10" y="125" fill="#0f172a" font-size="10" font-family="Consolas, monospace">    filename : VARCHAR(128)</text>
+    <text x="10" y="145" fill="#0f172a" font-size="10" font-family="Consolas, monospace">    file_size_bytes : INTEGER</text>
+    <text x="10" y="162" fill="#0f172a" font-size="10" font-family="Consolas, monospace">    created_at : DATETIME</text>
+  </g>
+
+  <!-- TABLE 6: PING_RESULTS (Bottom Right) -->
+  <g transform="translate(710, 420)">
+    <rect x="0" y="0" width="250" height="170" rx="6" fill="#ffffff" stroke="#f59e0b" stroke-width="2"/>
+    <rect x="0" y="0" width="250" height="26" rx="5" fill="#f59e0b"/>
+    <text x="125" y="18" fill="#ffffff" font-size="12" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">PING_RESULTS</text>
+    <text x="10" y="45" fill="#0284c7" font-size="10" font-weight="bold" font-family="Consolas, monospace">PK  id : INTEGER</text>
+    <text x="10" y="65" fill="#dc2626" font-size="10" font-weight="bold" font-family="Consolas, monospace">FK  device_id : INTEGER</text>
+    <text x="10" y="85" fill="#0f172a" font-size="10" font-family="Consolas, monospace">    response_time_ms : FLOAT</text>
+    <text x="10" y="105" fill="#0f172a" font-size="10" font-family="Consolas, monospace">    packet_loss_pct : FLOAT</text>
+    <text x="10" y="125" fill="#0f172a" font-size="10" font-family="Consolas, monospace">    status : VARCHAR(16)</text>
+    <text x="10" y="145" fill="#0f172a" font-size="10" font-family="Consolas, monospace">    timestamp : DATETIME</text>
+    <text x="10" y="162" fill="#0f172a" font-size="10" font-family="Consolas, monospace">    raw_output : TEXT</text>
+  </g>
+
+  <!-- CONNECTIONS (Crow's foot / lines) -->
+  <!-- DEVICES -> INTERFACES (1:N) -->
+  <line x1="370" y1="180" x2="290" y2="180" stroke="#0284c7" stroke-width="2"/>
+  <circle cx="360" cy="180" r="4" fill="#ffffff" stroke="#0284c7" stroke-width="1.5"/>
+  <line x1="290" y1="173" x2="300" y2="180" stroke="#0284c7" stroke-width="2"/>
+  <line x1="290" y1="187" x2="300" y2="180" stroke="#0284c7" stroke-width="2"/>
+  <text x="325" y="173" fill="#0369a1" font-size="9" font-weight="bold">1:N</text>
+
+  <!-- DEVICES -> TOPOLOGY_LINKS (1:N) -->
+  <line x1="630" y1="180" x2="710" y2="180" stroke="#10b981" stroke-width="2"/>
+  <circle cx="640" cy="180" r="4" fill="#ffffff" stroke="#10b981" stroke-width="1.5"/>
+  <line x1="710" y1="173" x2="700" y2="180" stroke="#10b981" stroke-width="2"/>
+  <line x1="710" y1="187" x2="700" y2="180" stroke="#10b981" stroke-width="2"/>
+  <text x="660" y="173" fill="#047857" font-size="9" font-weight="bold">1:N</text>
+
+  <!-- DEVICES -> FAULT_INCIDENTS (1:N) -->
+  <line x1="430" y1="310" x2="200" y2="420" stroke="#ef4444" stroke-width="2"/>
+  <text x="300" y="360" fill="#b91c1c" font-size="9" font-weight="bold">1:N</text>
+
+  <!-- DEVICES -> CONFIG_BACKUPS (1:N) -->
+  <line x1="500" y1="310" x2="500" y2="420" stroke="#8b5cf6" stroke-width="2"/>
+  <text x="505" y="370" fill="#6d28d9" font-size="9" font-weight="bold">1:N</text>
+
+  <!-- DEVICES -> PING_RESULTS (1:N) -->
+  <line x1="570" y1="310" x2="770" y2="420" stroke="#f59e0b" stroke-width="2"/>
+  <text x="680" y="360" fill="#b45309" font-size="9" font-weight="bold">1:N</text>
+</svg>

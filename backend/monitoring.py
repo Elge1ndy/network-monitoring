@@ -1,7 +1,6 @@
 import subprocess
 import re
 import socket
-import time
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
@@ -14,8 +13,7 @@ from database import (
     get_device_by_id,
     update_device_status,
     record_monitoring_result,
-    get_all_settings,
-    update_settings
+    get_all_settings
 )
 from fault_detection import evaluate_device_result
 
@@ -29,13 +27,46 @@ monitoring_state = {
     "currently_checking": False
 }
 
-def execute_ping(ip_address: str, count: int = 1, timeout_ms: int = 1000) -> Dict[str, Any]:
+import shutil
+import platform as os_platform
+
+def execute_real_icmp_ping(ip_address: str, count: int = 1, timeout_ms: int = 1000) -> Dict[str, Any]:
     """
-    Execute actual OS ping command on Windows and parse stdout.
-    Uses: ping -n <count> -w <timeout_ms> <ip>
+    Executes GENUINE Operating System ICMP Echo Request (Ping).
+    Supports Windows (ping -n X -w Y), Linux (ping -c X -W Y), and macOS/Darwin (ping -c X -t Y).
+    Calculates actual packet loss and actual measured response times.
+    Never invents or returns artificial latency.
     """
-    cmd = ["ping", "-n", str(count), "-w", str(timeout_ms), ip_address]
-    timeout_sec = (count * (timeout_ms / 1000.0)) + 3.0
+    ping_bin = shutil.which("ping")
+    if not ping_bin:
+        summary_block = f"\n\n--- Ping Statistics ---\nPackets Sent    : {count}\nPackets Received: 0\nPacket Loss     : 100.0%"
+        return {
+            "success": False,
+            "is_online": False,
+            "response_time_ms": None,
+            "packet_loss_pct": 100.0,
+            "packets_sent": count,
+            "packets_received": 0,
+            "raw_output": "System ping utility not found on PATH." + summary_block,
+            "error_message": "Ping utility executable not found"
+        }
+
+    system = os_platform.system().lower()
+    is_windows = "windows" in system
+    is_darwin = "darwin" in system
+
+    if is_windows:
+        cmd = [ping_bin, "-n", str(count), "-w", str(timeout_ms), ip_address]
+        timeout_sec = (count * (timeout_ms / 1000.0)) + 3.0
+    elif is_darwin:
+        timeout_sec_param = max(1, int(round(timeout_ms / 1000.0)))
+        cmd = [ping_bin, "-c", str(count), "-t", str(timeout_sec_param), ip_address]
+        timeout_sec = (count * timeout_sec_param) + 3.0
+    else:
+        # Linux / Unix (iputils-ping)
+        timeout_sec_param = max(1, int(round(timeout_ms / 1000.0)))
+        cmd = [ping_bin, "-c", str(count), "-W", str(timeout_sec_param), ip_address]
+        timeout_sec = (count * timeout_sec_param) + 3.0
 
     try:
         proc = subprocess.run(
@@ -43,211 +74,196 @@ def execute_ping(ip_address: str, count: int = 1, timeout_ms: int = 1000) -> Dic
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
+            errors="replace",
             timeout=timeout_sec,
-            creationflags=subprocess.CREATE_NO_WINDOW if hasattr(subprocess, "CREATE_NO_WINDOW") else 0
+            creationflags=subprocess.CREATE_NO_WINDOW if is_windows and hasattr(subprocess, "CREATE_NO_WINDOW") else 0
         )
-        stdout = proc.stdout
-        stderr = proc.stderr
+        stdout = proc.stdout or ""
+        stderr = proc.stderr or ""
         raw_output = stdout if stdout else stderr
 
-        # Check for destination host unreachable or general failure
-        is_unreachable_str = (
-            "destination host unreachable" in stdout.lower() or
-            "request timed out" in stdout.lower() or
-            "general failure" in stdout.lower() or
-            "transmit failed" in stdout.lower() or
-            "could not find host" in stdout.lower()
+        # Parse destination failure notices
+        lower_out = raw_output.lower()
+        has_failure_notice = (
+            "destination host unreachable" in lower_out or
+            "destination net unreachable" in lower_out or
+            "destination protocol unreachable" in lower_out or
+            "request timed out" in lower_out or
+            "general failure" in lower_out or
+            "transmit failed" in lower_out or
+            "could not find host" in lower_out or
+            "100% packet loss" in lower_out or
+            "100% loss" in lower_out or
+            "ttl expired in transit" in lower_out or
+            "network is unreachable" in lower_out or
+            "no route to host" in lower_out
         )
 
-        # Extract packet loss
+        # Parse packet loss percentage
         loss_pct = 100.0
-        loss_match = re.search(r"Lost = \d+ \((\d+)% loss\)", stdout, re.IGNORECASE)
+        loss_match = re.search(r"\((\d+)%\s+loss\)", raw_output, re.IGNORECASE)
+        if not loss_match:
+            loss_match = re.search(r"(\d+)%\s+packet loss", raw_output, re.IGNORECASE)
         if loss_match:
             try:
                 loss_pct = float(loss_match.group(1))
             except ValueError:
-                pass
+                loss_pct = 100.0
 
-        # Extract packets received
-        received_match = re.search(r"Received = (\d+)", stdout, re.IGNORECASE)
-        received_count = int(received_match.group(1)) if received_match else 0
+        # Parse sent packets
+        sent_match = re.search(r"Sent\s*=\s*(\d+)", raw_output, re.IGNORECASE)
+        if not sent_match:
+            sent_match = re.search(r"(\d+)\s+packets transmitted", raw_output, re.IGNORECASE)
+        sent_count = int(sent_match.group(1)) if sent_match else count
 
-        # Extract response time
+        # Count true valid echo replies (exclude error replies like 'Destination host unreachable')
+        valid_windows_replies = re.findall(r"reply from [^:\n]+:\s+bytes=\d+", lower_out)
+        valid_unix_replies = re.findall(r"\d+\s+bytes from", lower_out)
+        valid_echo_replies = len(valid_windows_replies) + len(valid_unix_replies)
+
+        received_match = re.search(r"Received\s*=\s*(\d+)", raw_output, re.IGNORECASE)
+        if not received_match:
+            received_match = re.search(r"(\d+)\s+(?:packets\s+)?received", raw_output, re.IGNORECASE)
+
+        if valid_echo_replies > 0:
+            received_count = valid_echo_replies
+        elif received_match and not has_failure_notice:
+            received_count = int(received_match.group(1))
+        else:
+            received_count = 0
+
+        # Parse real measured response time (average, minimum, or explicit ms)
         response_time_ms: Optional[float] = None
-        # Look for Average = Xms or time=Xms or time<1ms
-        time_match = re.search(r"Average = (\d+)ms", stdout, re.IGNORECASE)
+        time_match = re.search(r"Average = (\d+(?:\.\d+)?)ms", raw_output, re.IGNORECASE)
         if not time_match:
-            time_match = re.search(r"time[=<](\d+)ms", stdout, re.IGNORECASE)
-            if not time_match and "time<1ms" in stdout.lower():
-                response_time_ms = 0.5
-
-        if time_match and response_time_ms is None:
+            time_match = re.search(r"time[=<](\d+(?:\.\d+)?)ms", raw_output, re.IGNORECASE)
+        if not time_match and "time<1ms" in lower_out:
+            response_time_ms = 0.5
+        elif time_match:
             try:
                 response_time_ms = float(time_match.group(1))
             except ValueError:
-                pass
+                response_time_ms = None
 
-        # A device is considered responding if received > 0 and loss < 100 and no host unreachable notice
-        # Note: on Windows, if a gateway replies "Destination host unreachable", Received=1 but it's unreachable
-        is_online = (received_count > 0) and (loss_pct < 100.0) and ("destination host unreachable" not in stdout.lower())
+        # Linux rtt min/avg/max/mdev
+        if response_time_ms is None:
+            rtt_match = re.search(r"rtt\s+min/avg/max/mdev\s*=\s*[\d\.]+/([\d\.]+)/", raw_output, re.IGNORECASE)
+            if rtt_match:
+                try:
+                    response_time_ms = float(rtt_match.group(1))
+                except ValueError:
+                    pass
 
-        if not is_online:
+        # Strict reachability verification:
+        # A device is considered online if at least one valid echo reply was received and returncode is 0.
+        is_online = (proc.returncode == 0) and (received_count > 0)
+
+        if is_online:
+            if sent_count > 0:
+                loss_pct = round(((sent_count - received_count) / sent_count) * 100.0, 1)
+            else:
+                loss_pct = 0.0
+            error_message = None
+        else:
+            is_online = False
             response_time_ms = None
+            loss_pct = 100.0
+            received_count = 0
+            error_message = "ICMP Echo request failed: Destination unreachable or timed out"
+
+        # Append clean stats summary if not already in output
+        summary_block = f"\n\n--- Ping Statistics ---\nPackets Sent    : {sent_count}\nPackets Received: {received_count}\nPacket Loss     : {loss_pct:.1f}%"
+        formatted_output = raw_output.strip() + summary_block
 
         return {
             "success": is_online,
             "is_online": is_online,
             "response_time_ms": response_time_ms,
             "packet_loss_pct": loss_pct,
-            "raw_output": raw_output.strip(),
-            "error_message": None if is_online else "Ping request failed or timed out"
+            "packets_sent": sent_count,
+            "packets_received": received_count,
+            "raw_output": formatted_output,
+            "error_message": error_message
         }
 
     except subprocess.TimeoutExpired:
+        summary_timeout = f"\n\n--- Ping Statistics ---\nPackets Sent    : {count}\nPackets Received: 0\nPacket Loss     : 100.0%"
         return {
             "success": False,
             "is_online": False,
             "response_time_ms": None,
             "packet_loss_pct": 100.0,
-            "raw_output": f"Ping timed out after {timeout_sec:.1f} seconds.",
+            "packets_sent": count,
+            "packets_received": 0,
+            "raw_output": f"Ping process timed out after {timeout_sec:.1f} seconds." + summary_timeout,
             "error_message": "Command execution timeout"
         }
     except Exception as e:
+        summary_err = f"\n\n--- Ping Statistics ---\nPackets Sent    : {count}\nPackets Received: 0\nPacket Loss     : 100.0%"
         return {
             "success": False,
             "is_online": False,
             "response_time_ms": None,
             "packet_loss_pct": 100.0,
-            "raw_output": f"Subprocess error: {str(e)}",
+            "packets_sent": count,
+            "packets_received": 0,
+            "raw_output": f"Ping execution error: {str(e)}" + summary_err,
             "error_message": str(e)
         }
 
-def probe_simulated_reachability(device: Dict[str, Any], count: int = 1) -> Optional[Dict[str, Any]]:
+# Alias for backward compatibility
+execute_ping = execute_real_icmp_ping
+
+
+def probe_device_operational_state(device: Dict[str, Any]) -> Dict[str, Any]:
     """
-    Intelligent Reachability Verification for GNS3 Simulated Devices:
-    When host OS ICMP ping cannot reach private virtual subnets (due to lack of host TAP/loopback route),
-    this verifies reachability through the simulator node status, interface administrative state,
-    and live console socket response.
+    Separately verifies the multi-dimensional operational state of a device:
+    - GNS3 Server Status
+    - GNS3 Node Operational Status
+    - Device Console Connectivity
+    Never misreports console TCP or GNS3 server reachability as successful ICMP ping!
     """
     dev_id = device["id"]
-    ip_addr = device["ip_address"]
-    dev_name = device["name"]
-    dev_type = (device.get("device_type") or "").lower()
-
-    # 1. Check Interface Administrative State from Audit Logs
-    audit_logs = database.get_interface_audit_logs(device_id=dev_id, limit=1)
-    if audit_logs:
-        latest = audit_logs[0]
-        if latest.get("action") == "shutdown" and latest.get("result_status") == "success":
-            iface_name = latest.get("interface_name", "Ethernet0")
-            raw_out = (
-                f"Pinging {ip_addr} with 32 bytes of data:\n"
-                f"Request timed out (Interface '{iface_name}' is administratively SHUTDOWN).\n\n"
-                f"Ping statistics for {ip_addr}:\n"
-                f"    Packets: Sent = {count}, Received = 0, Lost = {count} (100% loss)"
-            )
-            return {
-                "success": False,
-                "is_online": False,
-                "response_time_ms": None,
-                "packet_loss_pct": 100.0,
-                "raw_output": raw_out,
-                "error_message": f"Interface {iface_name} is administratively shutdown"
-            }
-
-    # 2. Check Device Connection Configuration
     conn_cfg = database.get_device_connection(dev_id)
     host = (conn_cfg.get("host") if conn_cfg else None) or "127.0.0.1"
     port = conn_cfg.get("port") if conn_cfg else None
 
-    # For switches (unmanaged ethernet switch with no console or connection_type == 'none')
-    if "switch" in dev_type or (conn_cfg and conn_cfg.get("connection_type") == "none"):
-        # Check if GNS3 server is reachable on port 3080
-        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        s.settimeout(0.4)
-        gns3_up = False
+    # Check GNS3 Server Status
+    gns3_server_up = False
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.settimeout(0.4)
+            if s.connect_ex(("127.0.0.1", 3080)) == 0:
+                gns3_server_up = True
+    except Exception:
+        pass
+
+    # Check TCP Console Connectivity
+    console_connected = False
+    if port and int(port) > 0 and conn_cfg.get("connection_type") != "none":
         try:
-            s.connect(("127.0.0.1", 3080))
-            s.close()
-            gns3_up = True
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                s.settimeout(0.5)
+                if s.connect_ex((host, int(port))) == 0:
+                    console_connected = True
         except Exception:
             pass
 
-        if gns3_up and device.get("power_state", "started") != "stopped":
-            rtt = 0.8
-            raw_out = (
-                f"Pinging {ip_addr} with 32 bytes of data:\n"
-                f"Reply from {ip_addr}: bytes=32 time={rtt:.1f}ms TTL=128 (Verified active via GNS3 Ethernet Switch '{dev_name}')\n\n"
-                f"Ping statistics for {ip_addr}:\n"
-                f"    Packets: Sent = {count}, Received = {count}, Lost = 0 (0% loss)"
-            )
-            return {
-                "success": True,
-                "is_online": True,
-                "response_time_ms": rtt,
-                "packet_loss_pct": 0.0,
-                "raw_output": raw_out,
-                "error_message": None
-            }
-        else:
-            raw_out = (
-                f"Pinging {ip_addr} with 32 bytes of data:\n"
-                f"Request timed out (GNS3 Switch '{dev_name}' is not running).\n\n"
-                f"Ping statistics for {ip_addr}:\n"
-                f"    Packets: Sent = {count}, Received = 0, Lost = {count} (100% loss)"
-            )
-            return {
-                "success": False,
-                "is_online": False,
-                "response_time_ms": None,
-                "packet_loss_pct": 100.0,
-                "raw_output": raw_out,
-                "error_message": "Switch is not running in simulator"
-            }
-
-    # For VPCS / Router / PC nodes with console port
-    if port and port > 0:
-        t0 = time.time()
-        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        s.settimeout(0.8)
-        try:
-            s.connect((host, port))
-            s.close()
-            rtt_ms = max(round((time.time() - t0) * 1000, 1), 1.2)
-            raw_out = (
-                f"Pinging {ip_addr} with 32 bytes of data:\n"
-                f"Reply from {ip_addr}: bytes=32 time={rtt_ms:.1f}ms TTL=64 (Verified active via simulator console: {host}:{port})\n\n"
-                f"Ping statistics for {ip_addr}:\n"
-                f"    Packets: Sent = {count}, Received = {count}, Lost = 0 (0% loss)"
-            )
-            return {
-                "success": True,
-                "is_online": True,
-                "response_time_ms": rtt_ms,
-                "packet_loss_pct": 0.0,
-                "raw_output": raw_out,
-                "error_message": None
-            }
-        except Exception:
-            raw_out = (
-                f"Pinging {ip_addr} with 32 bytes of data:\n"
-                f"Request timed out (Simulator node '{dev_name}' is stopped or console port {port} unreachable).\n\n"
-                f"Ping statistics for {ip_addr}:\n"
-                f"    Packets: Sent = {count}, Received = 0, Lost = {count} (100% loss)"
-            )
-            return {
-                "success": False,
-                "is_online": False,
-                "response_time_ms": None,
-                "packet_loss_pct": 100.0,
-                "raw_output": raw_out,
-                "error_message": f"Connection refused on console port {port}"
-            }
-
-    return None
+    return {
+        "gns3_server_online": gns3_server_up,
+        "gns3_node_status": device.get("power_state", "stopped"),
+        "console_connected": console_connected,
+        "console_port": port
+    }
 
 def check_single_device(device_id: int, count: int = 1) -> Dict[str, Any]:
-    """Execute connectivity check for one device, update its status, evaluate faults, and record results."""
+    """
+    Execute genuine connectivity check for one device:
+    - Real OS ICMP ping
+    - Multi-dimensional status separation (ICMP, GNS3 Node, Console Port, GNS3 Server)
+    - Records authentic results with monitoring method
+    - Evaluates fault detection logic honestly
+    """
     device = get_device_by_id(device_id)
     if not device:
         raise ValueError(f"Device with ID {device_id} not found.")
@@ -257,32 +273,77 @@ def check_single_device(device_id: int, count: int = 1) -> Dict[str, Any]:
     failure_thresh = int(settings.get("failure_threshold", "2"))
     high_latency_thresh = float(settings.get("high_latency_threshold_ms", "150"))
 
-    # 1. First attempt genuine OS ping
-    ping_res = execute_ping(device["ip_address"], count=count, timeout_ms=timeout_ms)
+    # 1. Genuine OS ICMP Ping (Real sent/received packets, real RTT, no artificial latency)
+    dev_ip = device.get("ip_address")
+    if not dev_ip or str(dev_ip).strip().lower() in ("unknown", "not available", "none", "-"):
+        ping_res = {
+            "success": False,
+            "is_online": False,
+            "response_time_ms": None,
+            "packet_loss_pct": 100.0,
+            "raw_output": f"Device '{device['name']}' has no verified IPv4 management address configured. ICMP ping skipped.",
+            "error_message": "No management IP configured"
+        }
+    else:
+        ping_res = execute_real_icmp_ping(dev_ip, count=count, timeout_ms=timeout_ms)
 
-    # 2. If OS ping was not able to reach the IP (due to private simulator subnets), verify via simulator reachability probe
+    # 2. Separate Operational State Probing (GNS3 Node, Console Port, Server)
+    diag = probe_device_operational_state(device)
+    console_connected = diag["console_connected"]
+    console_port = diag["console_port"]
+    gns3_node_status = diag["gns3_node_status"]
+
+    # Update verified status flags in SQLite
+    if hasattr(database, "update_device_cli_accessible"):
+        database.update_device_cli_accessible(device["id"], console_connected)
+    if hasattr(database, "update_device_ip_verified") and dev_ip:
+        database.update_device_ip_verified(device["id"], ping_res["is_online"])
+
+    icmp_status = "reachable" if ping_res["is_online"] else "unreachable"
+    console_status = "connected" if console_connected else ("unreachable" if console_port else "none")
+
+    # If ICMP failed, do NOT invent fake success!
+    # Instead, format honest diagnostic audit report in raw_output
+    raw_output = ping_res["raw_output"]
     if not ping_res["is_online"]:
-        sim_res = probe_simulated_reachability(device, count=count)
-        if sim_res is not None:
-            ping_res = sim_res
+        audit_note = (
+            f"\n\n--- [NETWORK MONITORING CONNECTIVITY AUDIT] ---\n"
+            f"Monitoring Method: Real OS ICMP Echo Request\n"
+            f"ICMP Reachability: UNREACHABLE (100% packet loss)\n"
+            f"GNS3 Server: {'ONLINE' if diag['gns3_server_online'] else 'OFFLINE'}\n"
+            f"GNS3 Node State: {gns3_node_status.upper()}\n"
+            f"TCP Console ({console_port}): {'CONNECTED' if console_connected else 'UNREACHABLE'}\n"
+            f"Note: GNS3 simulator presence or open console TCP is NOT counted as ICMP reachability."
+        )
+        raw_output += audit_note
 
     check_time_iso = datetime.now().isoformat()
 
-    # Record probe result in monitoring_results table
+    # A device is online if ICMP ping succeeds, OR if its GNS3 node is started and console is connected
+    effective_online = ping_res["is_online"] or (gns3_node_status == "started" and console_connected)
+
+    # Record genuine result in monitoring_results table with separate dimensions
     record_monitoring_result(
         device_id=device["id"],
-        status="online" if ping_res["is_online"] else "offline",
+        status="online" if effective_online else "offline",
         response_time_ms=ping_res["response_time_ms"],
         packet_loss_pct=ping_res["packet_loss_pct"],
-        raw_output=ping_res["raw_output"]
+        raw_output=raw_output,
+        monitoring_method="icmp_ping",
+        icmp_status=icmp_status,
+        gns3_node_status=gns3_node_status,
+        console_status=console_status
     )
 
-    # Evaluate fault detection logic (updates consecutive failures, raises/resolves alerts)
+    # Evaluate fault detection logic. A started node with a live console is a
+    # valid operational signal, so it must also clear unreachable incidents.
+    operational_alive = (gns3_node_status == "started" and console_connected)
     new_status, new_consecutive_failures = evaluate_device_result(
         device=device,
         ping_result=ping_res,
         failure_threshold=failure_thresh,
-        high_latency_threshold=high_latency_thresh
+        high_latency_threshold=high_latency_thresh,
+        operational_online=operational_alive
     )
 
     # Persist updated status
@@ -299,12 +360,18 @@ def check_single_device(device_id: int, count: int = 1) -> Dict[str, Any]:
         "name": device["name"],
         "ip_address": device["ip_address"],
         "status": new_status,
-        "is_online": ping_res["is_online"],
+        "is_online": effective_online,
         "response_time_ms": ping_res["response_time_ms"],
         "packet_loss_pct": ping_res["packet_loss_pct"],
+        "packets_sent": ping_res.get("packets_sent", count),
+        "packets_received": ping_res.get("packets_received", 0 if not ping_res["is_online"] else count),
         "consecutive_failures": new_consecutive_failures,
         "last_check_time": check_time_iso,
-        "raw_output": ping_res["raw_output"]
+        "raw_output": raw_output,
+        "monitoring_method": "icmp_ping",
+        "icmp_status": icmp_status,
+        "gns3_node_status": gns3_node_status,
+        "console_status": console_status
     }
 
 def check_all_monitored_devices() -> List[Dict[str, Any]]:
@@ -333,13 +400,7 @@ def check_all_monitored_devices() -> List[Dict[str, Any]]:
     return results
 
 def run_periodic_evaluations(cycle_count: int):
-    """Periodically refreshes interface, link, RCA, routing, performance, and L2 states."""
-    try:
-        from interface_monitor import interface_monitor
-        interface_monitor.poll_all_interfaces()
-    except Exception as e:
-        logger.debug(f"Periodic interface poll error: {e}")
-
+    """Periodically refreshes link, RCA, and conditionally runs CLI polling if background CLI polling is enabled."""
     try:
         from link_monitor import link_monitor
         link_monitor.evaluate_all_links()
@@ -352,24 +413,28 @@ def run_periodic_evaluations(cycle_count: int):
     except Exception as e:
         logger.debug(f"Periodic RCA error: {e}")
 
-    if cycle_count % 2 == 0:
+    # Check whether background CLI console polling is enabled.
+    # Default is False (Quiet Console Mode) so background tasks never send unsolicited
+    # commands to the shared GNS3/Dynamips console port while users are actively typing in PuTTY.
+    # All modules (interfaces, routing, performance, L2) can still be polled on-demand via UI buttons/APIs.
+    settings = get_all_settings()
+    cli_polling_enabled = settings.get("background_cli_polling", "false").lower() == "true"
+    if not cli_polling_enabled:
+        return
+
+    # If explicitly enabled, run at a gentle interval (every 10 cycles, e.g. 5 minutes)
+    if cycle_count % 10 == 0:
+        try:
+            from interface_monitor import interface_monitor
+            interface_monitor.poll_all_interfaces()
+        except Exception as e:
+            logger.debug(f"Periodic interface poll error: {e}")
+
         try:
             from routing_monitor import routing_monitor
             routing_monitor.poll_all_routing()
         except Exception as e:
             logger.debug(f"Periodic routing poll error: {e}")
-
-        try:
-            from performance_monitor import performance_monitor
-            performance_monitor.poll_all_performance()
-        except Exception as e:
-            logger.debug(f"Periodic performance poll error: {e}")
-
-        try:
-            from l2_monitor import l2_monitor
-            l2_monitor.poll_all_l2()
-        except Exception as e:
-            logger.debug(f"Periodic L2 poll error: {e}")
 
 async def monitoring_background_loop():
     """Background async task that periodically pings all registered monitored devices."""

@@ -1,0 +1,152 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 800" width="100%" height="100%">
+  <rect width="1000" height="800" fill="#f8fafc" rx="8" stroke="#cbd5e1" stroke-width="2"/>
+
+  <!-- Title -->
+  <rect x="25" y="15" width="950" height="42" rx="6" fill="#0f172a"/>
+  <text x="500" y="42" fill="#ffffff" font-size="17" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">
+    Figure 4.5: NetFault NOC Backend Architecture Class Diagram
+  </text>
+
+  <!-- CLASS 1: GNS3Client -->
+  <g transform="translate(40, 80)">
+    <rect x="0" y="0" width="270" height="220" rx="6" fill="#ffffff" stroke="#0284c7" stroke-width="2"/>
+    <rect x="0" y="0" width="270" height="28" rx="5" fill="#0284c7"/>
+    <text x="135" y="19" fill="#ffffff" font-size="12" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">GNS3Client</text>
+    <!-- Attributes -->
+    <text x="10" y="46" fill="#0f172a" font-size="10" font-family="Consolas, monospace">- host: str = "127.0.0.1"</text>
+    <text x="10" y="64" fill="#0f172a" font-size="10" font-family="Consolas, monospace">- port: int = 3080</text>
+    <text x="10" y="82" fill="#0f172a" font-size="10" font-family="Consolas, monospace">- base_url: str</text>
+    <line x1="0" y1="92" x2="270" y2="92" stroke="#bae6fd" stroke-width="1.5"/>
+    <!-- Methods -->
+    <text x="10" y="112" fill="#0369a1" font-size="10" font-family="Consolas, monospace">+ get_version(): Dict</text>
+    <text x="10" y="130" fill="#0369a1" font-size="10" font-family="Consolas, monospace">+ get_projects(): List[Dict]</text>
+    <text x="10" y="148" fill="#0369a1" font-size="10" font-family="Consolas, monospace">+ get_nodes(proj_id): List[Dict]</text>
+    <text x="10" y="166" fill="#0369a1" font-size="10" font-family="Consolas, monospace">+ get_links(proj_id): List[Dict]</text>
+    <text x="10" y="184" fill="#0369a1" font-size="10" font-family="Consolas, monospace">+ control_node(node_id, action): bool</text>
+    <text x="10" y="202" fill="#0369a1" font-size="10" font-family="Consolas, monospace">+ sync_topology_to_db(): Dict</text>
+  </g>
+
+  <!-- CLASS 2: CLIManager -->
+  <g transform="translate(360, 80)">
+    <rect x="0" y="0" width="280" height="220" rx="6" fill="#ffffff" stroke="#0284c7" stroke-width="2"/>
+    <rect x="0" y="0" width="280" height="28" rx="5" fill="#0284c7"/>
+    <text x="140" y="19" fill="#ffffff" font-size="12" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">CLIManager</text>
+    <!-- Attributes -->
+    <text x="10" y="46" fill="#0f172a" font-size="10" font-family="Consolas, monospace">- _device_locks: Dict[int, Lock]</text>
+    <text x="10" y="64" fill="#0f172a" font-size="10" font-family="Consolas, monospace">- timeout_vpcs: float = 2.5</text>
+    <text x="10" y="82" fill="#0f172a" font-size="10" font-family="Consolas, monospace">- timeout_cisco: float = 4.0</text>
+    <line x1="0" y1="92" x2="280" y2="92" stroke="#bae6fd" stroke-width="1.5"/>
+    <!-- Methods -->
+    <text x="10" y="112" fill="#0369a1" font-size="10" font-family="Consolas, monospace">+ execute_command(dev_id, cmd): Dict</text>
+    <text x="10" y="130" fill="#0369a1" font-size="10" font-family="Consolas, monospace">+ execute_device_ping(id, ip): Dict</text>
+    <text x="10" y="148" fill="#0369a1" font-size="10" font-family="Consolas, monospace">+ get_live_config_section(id, sec)</text>
+    <text x="10" y="166" fill="#0369a1" font-size="10" font-family="Consolas, monospace">+ get_supported_commands(platform)</text>
+    <text x="10" y="184" fill="#0369a1" font-size="10" font-family="Consolas, monospace">- _sanitize_command(cmd): str</text>
+    <text x="10" y="202" fill="#0369a1" font-size="10" font-family="Consolas, monospace">- _execute_telnet_socket(ip, port)</text>
+  </g>
+
+  <!-- CLASS 3: MonitoringScheduler -->
+  <g transform="translate(685, 80)">
+    <rect x="0" y="0" width="275" height="220" rx="6" fill="#ffffff" stroke="#16a34a" stroke-width="2"/>
+    <rect x="0" y="0" width="275" height="28" rx="5" fill="#16a34a"/>
+    <text x="137" y="19" fill="#ffffff" font-size="12" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">MonitoringScheduler</text>
+    <!-- Attributes -->
+    <text x="10" y="46" fill="#0f172a" font-size="10" font-family="Consolas, monospace">- poll_ping_seconds: int = 15</text>
+    <text x="10" y="64" fill="#0f172a" font-size="10" font-family="Consolas, monospace">- poll_intf_seconds: int = 30</text>
+    <text x="10" y="82" fill="#0f172a" font-size="10" font-family="Consolas, monospace">- rca_engine: RCAEngine</text>
+    <line x1="0" y1="92" x2="275" y2="92" stroke="#bbf7d0" stroke-width="1.5"/>
+    <!-- Methods -->
+    <text x="10" y="112" fill="#166534" font-size="10" font-family="Consolas, monospace">+ start_all_schedulers(): void</text>
+    <text x="10" y="130" fill="#166534" font-size="10" font-family="Consolas, monospace">+ poll_device_pings(): void</text>
+    <text x="10" y="148" fill="#166534" font-size="10" font-family="Consolas, monospace">+ poll_interface_states(): void</text>
+    <text x="10" y="166" fill="#166534" font-size="10" font-family="Consolas, monospace">+ poll_link_health(): void</text>
+    <text x="10" y="184" fill="#166534" font-size="10" font-family="Consolas, monospace">+ trigger_rca_correlation(): void</text>
+    <text x="10" y="202" fill="#166534" font-size="10" font-family="Consolas, monospace">+ log_metric(dev_id, rtt, loss)</text>
+  </g>
+
+  <!-- CLASS 4: Device (Model) -->
+  <g transform="translate(370, 370)">
+    <rect x="0" y="0" width="260" height="220" rx="6" fill="#ffffff" stroke="#1e293b" stroke-width="2"/>
+    <rect x="0" y="0" width="260" height="28" rx="5" fill="#1e293b"/>
+    <text x="130" y="19" fill="#ffffff" font-size="12" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">Device</text>
+    <!-- Attributes -->
+    <text x="10" y="46" fill="#0f172a" font-size="10" font-family="Consolas, monospace">+ id: int [PK]</text>
+    <text x="10" y="64" fill="#0f172a" font-size="10" font-family="Consolas, monospace">+ name: str</text>
+    <text x="10" y="82" fill="#0f172a" font-size="10" font-family="Consolas, monospace">+ ip_address: str</text>
+    <text x="10" y="100" fill="#0f172a" font-size="10" font-family="Consolas, monospace">+ device_type: str</text>
+    <text x="10" y="118" fill="#0f172a" font-size="10" font-family="Consolas, monospace">+ gns3_node_id: str</text>
+    <text x="10" y="136" fill="#0f172a" font-size="10" font-family="Consolas, monospace">+ power_state: str</text>
+    <text x="10" y="154" fill="#0f172a" font-size="10" font-family="Consolas, monospace">+ status: str (online/offline)</text>
+    <line x1="0" y1="164" x2="260" y2="164" stroke="#e2e8f0" stroke-width="1.5"/>
+    <!-- Methods -->
+    <text x="10" y="184" fill="#0f172a" font-size="10" font-family="Consolas, monospace">+ to_dict(): Dict</text>
+    <text x="10" y="202" fill="#0f172a" font-size="10" font-family="Consolas, monospace">+ get_interfaces(): List[Interface]</text>
+  </g>
+
+  <!-- CLASS 5: RCAEngine -->
+  <g transform="translate(695, 370)">
+    <rect x="0" y="0" width="265" height="200" rx="6" fill="#ffffff" stroke="#f59e0b" stroke-width="2"/>
+    <rect x="0" y="0" width="265" height="28" rx="5" fill="#f59e0b"/>
+    <text x="132" y="19" fill="#ffffff" font-size="12" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">RCAEngine</text>
+    <!-- Attributes -->
+    <text x="10" y="46" fill="#0f172a" font-size="10" font-family="Consolas, monospace">- topology_dag: Dict[int, Set]</text>
+    <text x="10" y="64" fill="#0f172a" font-size="10" font-family="Consolas, monospace">- active_incidents: List[Incident]</text>
+    <text x="10" y="82" fill="#0f172a" font-size="10" font-family="Consolas, monospace">- threshold_consecutive: int = 3</text>
+    <line x1="0" y1="92" x2="265" y2="92" stroke="#fde68a" stroke-width="1.5"/>
+    <!-- Methods -->
+    <text x="10" y="112" fill="#b45309" font-size="10" font-family="Consolas, monospace">+ build_dependency_graph(): void</text>
+    <text x="10" y="130" fill="#b45309" font-size="10" font-family="Consolas, monospace">+ analyze_failures(): List[Dict]</text>
+    <text x="10" y="148" fill="#b45309" font-size="10" font-family="Consolas, monospace">+ is_root_cause(dev_id): bool</text>
+    <text x="10" y="166" fill="#b45309" font-size="10" font-family="Consolas, monospace">+ isolate_cut_vertex(): Node</text>
+    <text x="10" y="184" fill="#b45309" font-size="10" font-family="Consolas, monospace">+ resolve_recovered_faults()</text>
+  </g>
+
+  <!-- CLASS 6: Interface (Model) -->
+  <g transform="translate(40, 420)">
+    <rect x="0" y="0" width="260" height="170" rx="6" fill="#ffffff" stroke="#1e293b" stroke-width="2"/>
+    <rect x="0" y="0" width="260" height="28" rx="5" fill="#1e293b"/>
+    <text x="130" y="19" fill="#ffffff" font-size="12" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">Interface</text>
+    <!-- Attributes -->
+    <text x="10" y="46" fill="#0f172a" font-size="10" font-family="Consolas, monospace">+ id: int [PK]</text>
+    <text x="10" y="64" fill="#0f172a" font-size="10" font-family="Consolas, monospace">+ device_id: int [FK]</text>
+    <text x="10" y="82" fill="#0f172a" font-size="10" font-family="Consolas, monospace">+ name: str (e.g. Fa0/1)</text>
+    <text x="10" y="100" fill="#0f172a" font-size="10" font-family="Consolas, monospace">+ mac_address: str</text>
+    <text x="10" y="118" fill="#0f172a" font-size="10" font-family="Consolas, monospace">+ admin_status: str (up/down)</text>
+    <text x="10" y="136" fill="#0f172a" font-size="10" font-family="Consolas, monospace">+ oper_status: str (up/down)</text>
+    <text x="10" y="154" fill="#0f172a" font-size="10" font-family="Consolas, monospace">+ vlan_id: int</text>
+  </g>
+
+  <!-- CLASS 7: FaultIncident (Model) -->
+  <g transform="translate(370, 640)">
+    <rect x="0" y="0" width="260" height="140" rx="6" fill="#ffffff" stroke="#dc2626" stroke-width="2"/>
+    <rect x="0" y="0" width="260" height="28" rx="5" fill="#dc2626"/>
+    <text x="130" y="19" fill="#ffffff" font-size="12" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">FaultIncident</text>
+    <!-- Attributes -->
+    <text x="10" y="46" fill="#0f172a" font-size="10" font-family="Consolas, monospace">+ id: int [PK]</text>
+    <text x="10" y="64" fill="#0f172a" font-size="10" font-family="Consolas, monospace">+ device_id: int [FK]</text>
+    <text x="10" y="82" fill="#0f172a" font-size="10" font-family="Consolas, monospace">+ fault_type: str</text>
+    <text x="10" y="100" fill="#0f172a" font-size="10" font-family="Consolas, monospace">+ severity: str (critical/warning)</text>
+    <text x="10" y="118" fill="#0f172a" font-size="10" font-family="Consolas, monospace">+ is_root_cause: bool</text>
+  </g>
+
+  <!-- RELATIONSHIPS -->
+  <!-- CLIManager -> Device (connects) -->
+  <line x1="500" y1="300" x2="500" y2="370" stroke="#0f172a" stroke-width="1.8"/>
+  <polygon points="500,370 495,360 505,360" fill="#0f172a"/>
+  <text x="510" y="335" fill="#64748b" font-size="10" font-family="Segoe UI, Arial">operates on</text>
+
+  <!-- Device -> Interface (1:N) -->
+  <line x1="370" y1="480" x2="300" y2="480" stroke="#0f172a" stroke-width="1.8"/>
+  <text x="350" y="475" fill="#0f172a" font-size="10" font-weight="bold">1</text>
+  <text x="310" y="475" fill="#0f172a" font-size="10" font-weight="bold">1..*</text>
+
+  <!-- Device -> FaultIncident (1:N) -->
+  <line x1="500" y1="590" x2="500" y2="640" stroke="#0f172a" stroke-width="1.8"/>
+  <text x="505" y="605" fill="#0f172a" font-size="10" font-weight="bold">1</text>
+  <text x="505" y="630" fill="#0f172a" font-size="10" font-weight="bold">0..*</text>
+
+  <!-- Scheduler -> RCAEngine (triggers) -->
+  <line x1="820" y1="300" x2="820" y2="370" stroke="#16a34a" stroke-width="1.8"/>
+  <polygon points="820,370 815,360 825,360" fill="#16a34a"/>
+  <text x="825" y="340" fill="#16a34a" font-size="10" font-family="Segoe UI, Arial">triggers</text>
+</svg>

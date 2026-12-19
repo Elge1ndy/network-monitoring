@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 680" width="100%" height="100%">
+  <rect width="1000" height="680" fill="#f8fafc" rx="8" stroke="#cbd5e1" stroke-width="2"/>
+
+  <!-- Title -->
+  <rect x="25" y="15" width="950" height="42" rx="6" fill="#0f172a"/>
+  <text x="500" y="42" fill="#ffffff" font-size="17" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">
+    Figure 4.4: Diagnostic CLI Command Execution Sequence Diagram with Mutex Lock
+  </text>
+
+  <!-- Lifeline Boxes -->
+  <!-- 1. Operator -->
+  <rect x="40" y="75" width="130" height="40" rx="6" fill="#0284c7"/>
+  <text x="105" y="100" fill="#ffffff" font-size="11" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">NOC Engineer</text>
+  <line x1="105" y1="115" x2="105" y2="640" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="5,4"/>
+
+  <!-- 2. Web Client -->
+  <rect x="220" y="75" width="140" height="40" rx="6" fill="#0369a1"/>
+  <text x="290" y="100" fill="#ffffff" font-size="11" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">Browser (app.js)</text>
+  <line x1="290" y1="115" x2="290" y2="640" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="5,4"/>
+
+  <!-- 3. FastAPI Route -->
+  <rect x="410" y="75" width="140" height="40" rx="6" fill="#1e293b"/>
+  <text x="480" y="100" fill="#ffffff" font-size="11" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">FastAPI (/cli/exec)</text>
+  <line x1="480" y1="115" x2="480" y2="640" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="5,4"/>
+
+  <!-- 4. CLIManager -->
+  <rect x="600" y="75" width="150" height="40" rx="6" fill="#1e293b"/>
+  <text x="675" y="100" fill="#ffffff" font-size="11" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">CLIManager (Mutex)</text>
+  <line x1="675" y1="115" x2="675" y2="640" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="5,4"/>
+
+  <!-- 5. Cisco Hardware -->
+  <rect x="800" y="75" width="160" height="40" rx="6" fill="#0f172a"/>
+  <text x="880" y="100" fill="#ffffff" font-size="11" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">Cisco Socket (Telnet)</text>
+  <line x1="880" y1="115" x2="880" y2="640" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="5,4"/>
+
+  <!-- Message 1 -->
+  <line x1="105" y1="145" x2="290" y2="145" stroke="#0f172a" stroke-width="2"/>
+  <polygon points="282,141 290,145 282,149" fill="#0f172a"/>
+  <text x="195" y="138" fill="#0f172a" font-size="10" font-family="Segoe UI, Arial" text-anchor="middle">1. Types 'show ip route' &amp; Enter</text>
+
+  <!-- Message 2 -->
+  <line x1="290" y1="175" x2="480" y2="175" stroke="#0284c7" stroke-width="2"/>
+  <polygon points="472,171 480,175 472,179" fill="#0284c7"/>
+  <text x="385" y="168" fill="#0284c7" font-size="10" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">2. POST /api/devices/{id}/cli/exec</text>
+
+  <!-- Message 3 -->
+  <line x1="480" y1="205" x2="675" y2="205" stroke="#0f172a" stroke-width="2"/>
+  <polygon points="667,201 675,205 667,209" fill="#0f172a"/>
+  <text x="575" y="198" fill="#0f172a" font-size="10" font-family="Segoe UI, Arial" text-anchor="middle">3. execute_command(dev_id, cmd)</text>
+
+  <!-- Message 4: Lock Acquire -->
+  <line x1="675" y1="235" x2="730" y2="235" stroke="#b91c1c" stroke-width="2"/>
+  <line x1="730" y1="235" x2="730" y2="255" stroke="#b91c1c" stroke-width="2"/>
+  <line x1="730" y1="255" x2="675" y2="255" stroke="#b91c1c" stroke-width="2"/>
+  <polygon points="683,251 675,255 683,259" fill="#b91c1c"/>
+  <text x="738" y="248" fill="#b91c1c" font-size="9.5" font-weight="bold" font-family="Segoe UI, Arial">4. acquire(blocking=False)</text>
+
+  <!-- ALT FRAGMENT BOX -->
+  <rect x="250" y="280" width="710" height="235" rx="6" fill="#f8fafc" stroke="#64748b" stroke-width="1.5"/>
+  <rect x="250" y="280" width="70" height="20" rx="4" fill="#64748b"/>
+  <text x="285" y="294" fill="#ffffff" font-size="9" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">ALT [Lock Free]</text>
+
+  <!-- Inside Alt: Lock Free -->
+  <line x1="675" y1="320" x2="880" y2="320" stroke="#16a34a" stroke-width="2"/>
+  <polygon points="872,316 880,320 872,324" fill="#16a34a"/>
+  <text x="775" y="313" fill="#16a34a" font-size="10" font-family="Segoe UI, Arial" text-anchor="middle">5. write('show ip route\n')</text>
+
+  <line x1="880" y1="360" x2="675" y2="360" stroke="#16a34a" stroke-width="2" stroke-dasharray="5,4"/>
+  <polygon points="683,356 675,360 683,364" fill="#16a34a"/>
+  <text x="775" y="353" fill="#16a34a" font-size="10" font-family="Segoe UI, Arial" text-anchor="middle">6. read_until('#') [CLI Output]</text>
+
+  <line x1="675" y1="390" x2="725" y2="390" stroke="#16a34a" stroke-width="2"/>
+  <line x1="725" y1="390" x2="725" y2="405" stroke="#16a34a" stroke-width="2"/>
+  <line x1="725" y1="405" x2="675" y2="405" stroke="#16a34a" stroke-width="2"/>
+  <polygon points="683,401 675,405 683,409" fill="#16a34a"/>
+  <text x="732" y="401" fill="#15803d" font-size="9.5" font-family="Segoe UI, Arial">7. release()</text>
+
+  <line x1="675" y1="430" x2="480" y2="430" stroke="#0284c7" stroke-width="2" stroke-dasharray="5,4"/>
+  <polygon points="488,426 480,430 488,434" fill="#0284c7"/>
+  <text x="575" y="423" fill="#0369a1" font-size="10" font-family="Segoe UI, Arial" text-anchor="middle">8. Return Dict {success: True, output}</text>
+
+  <line x1="480" y1="460" x2="290" y2="460" stroke="#0284c7" stroke-width="2" stroke-dasharray="5,4"/>
+  <polygon points="298,456 290,460 298,464" fill="#0284c7"/>
+  <text x="385" y="453" fill="#0369a1" font-size="10" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">9. HTTP 200 {success: True, output: "..."}</text>
+
+  <line x1="290" y1="490" x2="105" y2="490" stroke="#0f172a" stroke-width="2"/>
+  <polygon points="113,486 105,490 113,494" fill="#0f172a"/>
+  <text x="195" y="483" fill="#0f172a" font-size="10" font-family="Segoe UI, Arial" text-anchor="middle">10. Display formatted text in terminal</text>
+
+  <!-- ALT 2: Device Busy -->
+  <line x1="250" y1="525" x2="960" y2="525" stroke="#64748b" stroke-width="1.5" stroke-dasharray="4,3"/>
+  <text x="290" y="540" fill="#dc2626" font-size="9" font-weight="bold" font-family="Segoe UI, Arial">[Else: Lock Busy]</text>
+
+  <line x1="675" y1="560" x2="480" y2="560" stroke="#dc2626" stroke-width="2" stroke-dasharray="5,4"/>
+  <polygon points="488,556 480,560 488,564" fill="#dc2626"/>
+  <text x="575" y="553" fill="#dc2626" font-size="10" font-family="Segoe UI, Arial" text-anchor="middle">{success: False, error: "Device currently busy"}</text>
+
+  <line x1="480" y1="590" x2="290" y2="590" stroke="#dc2626" stroke-width="2" stroke-dasharray="5,4"/>
+  <polygon points="298,586 290,590 298,594" fill="#dc2626"/>
+  <text x="385" y="583" fill="#dc2626" font-size="10" font-weight="bold" font-family="Segoe UI, Arial" text-anchor="middle">HTTP 200 (Clean JSON Notice, No 429 Error)</text>
+
+  <line x1="290" y1="620" x2="105" y2="620" stroke="#dc2626" stroke-width="2"/>
+  <polygon points="113,616 105,620 113,624" fill="#dc2626"/>
+  <text x="195" y="613" fill="#dc2626" font-size="10" font-family="Segoe UI, Arial" text-anchor="middle">Informative Toast: Device busy, please retry</text>
+</svg>
